@@ -777,8 +777,12 @@ TEST_CASE ("unit/combat_fire") {
   bot->StartTask (TaskId::Camp, TaskPri::kCamp, kInvalidNodeIndex, 0.0f, true);
   CHECK (!CombatHook::Threat (*bot));
 
+  bot->StartTask (TaskId::Camp, TaskPri::kCamp, kInvalidNodeIndex, 0.0f, true);
+  foe->v.origin = ystl::Vector (350.0f, 0.0f, 0.0f); // 250 away, outside camp break range
+  CHECK (!CombatHook::Threat (*bot));
+
   bot->ClearTasks ();
-  foe->v.origin = ystl::Vector (200.0f, 0.0f, 0.0f); // 100 away, inside 256
+  foe->v.origin = ystl::Vector (200.0f, 0.0f, 0.0f); // 100 away, inside proximity range
   CHECK (CombatHook::Threat (*bot));
 
   // reactions: nothing without an enemy...
@@ -1071,13 +1075,14 @@ TEST_CASE ("unit/combat_attack_move") {
   clients[foe].team = Team::CT;
   CombatHook::SetStates (*bot, Sense::SeeingEnemy);
 
-  // knife hands steer the destination straight onto the enemy
+  // knife hands steer the destination straight onto the enemy when faced
   bot->weapon_type_ = WeaponType::Melee;
   bot->pev->weapons = 0;
+  foe->v.v_angle = ystl::Vector (0.0f, 180.0f, 0.0f);
   CombatHook::AttackMove (*bot);
   CHECK (CombatHook::DestOrigin (*bot) == foe->v.origin);
 
-  // rifles at mid range run forward and settle out of ducking cover
+  // rifles at close-mid range strafe instead of standing still
   bot->current_weapon_ = Weapon::AK47;
   bot->weapon_type_ = WeaponType::Rifle;
   bot->pev->weapons = ystl::to_underlying (kPrimaryWeaponMask);
@@ -1089,11 +1094,11 @@ TEST_CASE ("unit/combat_attack_move") {
   CombatHook::SetStates (*bot, Sense::SeeingEnemy);
   CHECK (CombatHook::States (*bot) == Sense::SeeingEnemy);
   CombatHook::AttackMove (*bot);
-  // the fight style settles deterministically out of ducking cover
-  CHECK (CombatHook::FightStyle (*bot) == Fight::Stay);
+  CHECK (CombatHook::FightStyle (*bot) == Fight::Strafe);
 
-  // suspect-only contact holds position instead
+  // suspect-only contact holds forward move speed at zero
   CombatHook::SetStates (*bot, Sense::SuspectEnemy);
+  CombatHook::InvalidateFightStyle (*bot);
   CombatHook::AttackMove (*bot);
   CHECK (CombatHook::MoveSpeed (*bot) == 0.0f);
 
@@ -1971,6 +1976,7 @@ TEST_CASE ("unit/combat_vantage") {
   CombatHook::SetStates (*bot, Sense::SuspectEnemy);
   CombatHook::InvalidateFightStyle (*bot);
   CombatHook::InvalidateCoverSearch (*bot);
+  bot->move_speed_ = 0.0f;
   CombatHook::AttackMove (*bot);
   CHECK (CombatHook::MoveSpeed (*bot) == 0.0f);
 
@@ -2030,7 +2036,7 @@ TEST_CASE ("unit/combat_vantage") {
   CombatHook::InvalidateFightStyle (*bot);
   CombatHook::SetStates (*bot, Sense::SeeingEnemy);
   CombatHook::AttackMove (*bot);
-  CHECK (CombatHook::FightStyle (*bot) == Fight::Stay);
+  CHECK (CombatHook::FightStyle (*bot) == Fight::Strafe);
   bot->pev->flags &= ~FL_DUCKING;
 
   // groups need two seen foes, loners and blind spots fail

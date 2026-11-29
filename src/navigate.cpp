@@ -3780,30 +3780,33 @@ int Bot::GetEvasionPoint () {
       break;
     }
   }
-  const int buddy_node = graph.GetNearest (buddy->v.origin);
-  const int enemy_node = graph.GetNearest (enemy_.last_origin);
 
-  if (graph.Exists (buddy_node) && graph.Exists (enemy_node)) {
-    // scan the nodes around the buddy
-    const auto nodes_near_buddy = graph.GetNearestInRadius (cover_search_radius, buddy->v.origin);
+  if (!game.IsNullEntity (buddy)) {
+    const int buddy_node = graph.GetNearest (buddy->v.origin);
+    const int enemy_node = graph.GetNearest (enemy_.last_origin);
 
-    int best_buddy_cover_node = kInvalidNodeIndex;
-    float nearest_dist_sq = kInfiniteDistance;
+    if (graph.Exists (buddy_node) && graph.Exists (enemy_node)) {
+      // scan the nodes around the buddy
+      const auto nodes_near_buddy = graph.GetNearestInRadius (cover_search_radius, buddy->v.origin);
 
-    for (const auto &node_index : nodes_near_buddy) {
-      // select the node not visible by the enemy (according to the pvs table) and closest to the bot
-      if (!vistab.Visible (enemy_node, node_index)) {
-        const float dist_sq = pev->origin.distance_sq (graph[node_index].origin);
+      int best_buddy_cover_node = kInvalidNodeIndex;
+      float nearest_dist_sq = kInfiniteDistance;
 
-        if (dist_sq < nearest_dist_sq) {
-          nearest_dist_sq = dist_sq;
-          best_buddy_cover_node = node_index;
+      for (const auto &node_index : nodes_near_buddy) {
+        // select the node not visible by the enemy (according to the pvs table) and closest to the bot
+        if (!vistab.Visible (enemy_node, node_index)) {
+          const float dist_sq = pev->origin.distance_sq (graph[node_index].origin);
+
+          if (dist_sq < nearest_dist_sq) {
+            nearest_dist_sq = dist_sq;
+            best_buddy_cover_node = node_index;
+          }
         }
       }
-    }
 
-    if (graph.Exists (best_buddy_cover_node)) {
-      return best_buddy_cover_node;
+      if (graph.Exists (best_buddy_cover_node)) {
+        return best_buddy_cover_node;
+      }
     }
   }
 
@@ -4896,9 +4899,9 @@ bool Bot::IsOccupiedNode (int index, bool need_zero_velocity) {
   // dynamic occupancy radius: expand the bots' 'personal space' tolerance as the team gets more crowded.
   // this prevents large groups from getting stuck on each other in narrow passages and helps them spread out over a wider area.
   const float expansion_factor = 1.0f + (static_cast<float> (num_friends_left_) * 0.02f);
-  const float min_radius_sq = ystl::sqrf (64.0f * expansion_factor);
-  const float max_radius_sq = ystl::sqrf (120.0f * expansion_factor);
-  const float occupancy_limit = ystl::clamp (graph[index].radius * 2.0f * expansion_factor, min_radius_sq, max_radius_sq);
+  const float min_radius = 64.0f * expansion_factor;
+  const float max_radius = 120.0f * expansion_factor;
+  const float occupancy_limit = ystl::clamp (graph[index].radius * 2.0f * expansion_factor, min_radius, max_radius);
 
   for (const auto &client : clients) {
     if (!client.IsTeammate (team_, Ent ())) {

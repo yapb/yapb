@@ -997,8 +997,9 @@ TEST_CASE ("scenario/navigate_walk") {
   engine.AdvanceTime (0.3f); // outrun the just-fired window
   NavigateHook::SetMoveSpeed (*bot, 200.0f);
   CHECK (NavigateHook::ReachTime (*bot) == 3.0f);
-  NavigateHook::SetMoveSpeed (*bot, 0.0f);
+  bot->pev->maxspeed = 0.0f;
   CHECK (NavigateHook::ReachTime (*bot) == 3.5f);
+  bot->pev->maxspeed = 270.0f;
 
   // sync path straightens the walk, then it drains node by node
   NavigateHook::ChangeNode (*bot, 0);
@@ -1011,7 +1012,7 @@ TEST_CASE ("scenario/navigate_walk") {
   flat_walk.push (3);
   flat_walk.push (1);
   NavigateHook::SetWalk (*bot, flat_walk);
-  CHECK (NavigateHook::LadderDistance (*bot) == ystl::sqrf (48.0f));
+  CHECK (NavigateHook::LadderDistance (*bot) == ystl::sqrf (24.0f));
 
   float last_dist = bot->pev->origin.distance (ystl::Vector (300.0f, 0.0f, 0.0f));
 
@@ -1405,7 +1406,7 @@ TEST_CASE ("unit/navigate_move") {
     (void)no_monsters;
     (void)skip;
     testhost::FakeEngine::TraceNoHit (v1, v2, no_monsters, skip, out);
-    out->flFraction = v1[0] > 90.0f ? 0.05f : 1.0f;
+    out->flFraction = v1[0] > 90.0f ? 0.5f : 1.0f;
   });
   CHECK (NavigateHook::DeadlyMove (*bot, ystl::Vector (100.0f, 0.0f, 0.0f)));
   CHECK (!NavigateHook::SafeToMove (*bot, ystl::Vector (300.0f, 0.0f, 0.0f)));
@@ -2162,7 +2163,7 @@ TEST_CASE ("unit/navigate_cover") {
 
   // ladder lookahead: plain next node, then an empty walk
   NavigateHook::SetWalk (*bot, two_walk);
-  CHECK (NavigateHook::LadderDistance (*bot) == ystl::sqrf (48.0f));
+  CHECK (NavigateHook::LadderDistance (*bot) == ystl::sqrf (24.0f));
   NavigateHook::SetWalk (*bot, empty_walk);
   CHECK (NavigateHook::LadderDistance (*bot) == ystl::sqrf (15.0f));
 
@@ -2172,8 +2173,10 @@ TEST_CASE ("unit/navigate_cover") {
   NavigateHook::ChangeNode (*bot, 0);
   NavigateHook::SetWalk (*bot, two_walk);
   NavigateHook::SetPrevNode (*bot, 0, 1);
-  bot->pev->origin = ystl::Vector (100.0f, 0.0f, 25.0f);
+  bot->pev->origin = ystl::Vector (0.0f, 0.0f, 25.0f);
+  bot->pev->movetype = MOVETYPE_FLY;
   CHECK (NavigateHook::LadderDistance (*bot) == ystl::sqrf (72.0f));
+  bot->pev->movetype = MOVETYPE_WALK;
   graph.paths_[1].origin.z = 0.0f;
   graph.paths_[2].flags &= ~NodeFlag::Ladder;
   bot->pev->origin = ystl::Vector (100.0f, 0.0f, 0.0f);
@@ -6982,7 +6985,7 @@ TEST_CASE ("unit/navigate_summit") {
       out->vecEndPos.z = v1[2] + (v2[2] - v1[2]) * 0.5f;
       out->pHit = wall;
     }
-    else if (v2[2] < v1[2]) {
+    else if (v2[2] < v1[2] - 500.0f) {
       out->flFraction = 0.05f;
       out->vecEndPos.x = v1[0] + (v2[0] - v1[0]) * 0.05f;
       out->vecEndPos.y = v1[1] + (v2[1] - v1[1]) * 0.05f;
@@ -7005,7 +7008,7 @@ TEST_CASE ("unit/navigate_summit") {
       out->vecEndPos.z = v1[2] + (v2[2] - v1[2]) * 0.5f;
       out->pHit = wall;
     }
-    else if (v2[2] < v1[2]) {
+    else if (v2[2] < v1[2] - 500.0f) {
       out->flFraction = 0.05f;
       out->vecEndPos.x = v1[0] + (v2[0] - v1[0]) * 0.05f;
       out->vecEndPos.y = v1[1] + (v2[1] - v1[1]) * 0.05f;

@@ -415,6 +415,10 @@ bool Bot::IsIgnoredItem (edict_t *ent) {
 ystl::Vector Bot::GetCampDirection (const ystl::Vector &dest) {
   // finds an alternative camping direction when the view to the last enemy position is blocked
 
+  if (graph.Length () == 0) {
+    return ystl::Vector {};
+  }
+
   constexpr auto kMaxObstructionDistanceSq = ystl::sqrf (1024.0f);
 
   const ystl::Vector eye_pos = GetEyesPos ();

@@ -1118,6 +1118,7 @@ TEST_CASE ("unit/tasks_desires") {
   TasksHook::SetCreature (*bot, false);
   bot->is_vip_ = false;
 
+  bot->ClearTasks ();
   TasksHook::SetReloading (*bot, true); // reloading triples the hunger into cover
   TasksHook::Filter (*bot);
   CHECK (bot->GetTaskId () == TaskId::SeekCover);

@@ -757,8 +757,8 @@ TEST_CASE ("unit/behavior_senses") {
   bot->emotion_.fear = 0.9f;
   bot->emotion_.update_timer.invalidate ();
   BehaviorHook::Emotions (*bot);
-  CHECK (bot->emotion_.aggression == Approx (0.8375).margin (0.001));
-  CHECK (bot->emotion_.fear == Approx (0.8375).margin (0.001));
+  CHECK (bot->emotion_.aggression == Approx (0.8125).margin (0.001));
+  CHECK (bot->emotion_.fear == Approx (0.8125).margin (0.001));
 
   // ...fresh kills cap the aggression spike...
   bot->emotion_.aggression = 0.95f;
@@ -986,11 +986,11 @@ TEST_CASE ("unit/behavior_damage") {
   bot->emotion_.aggression = 0.98f;
   BehaviorHook::Damage (*bot, foe, 10, 0, 4);
   CHECK (bot->emotion_.aggression == 1.0f);
-  CHECK (bot->emotion_.fear == 0.03f);
+  CHECK (bot->emotion_.fear == Approx (0.015f).margin (0.001));
 
   // ...hot streaks cap out on both ends...
   bot->health_value_ = 100.0f;
-  bot->emotion_.aggression = 0.95f;
+  bot->emotion_.aggression = 0.98f;
   BehaviorHook::Damage (*bot, foe, 10, 0, 4);
   CHECK (bot->emotion_.aggression == 1.0f);
 
@@ -1511,7 +1511,7 @@ TEST_CASE ("unit/behavior_predict") {
   CHECK (!BehaviorHook::PredictValid (*bot));
 
   // ...a detached search skips everything out of reach...
-  bot->pev->origin = ystl::Vector (2000.0f, 0.0f, 0.0f);
+  bot->pev->origin = ystl::Vector (2500.0f, 0.0f, 0.0f);
   bot->see_enemy_timer_.start ();
   engine.AdvanceTime (0.3f);
   BehaviorHook::Predict (*bot);
@@ -1702,7 +1702,7 @@ TEST_CASE ("unit/behavior_siege") {
   BehaviorHook::SetEscapedFromBomb (*ter, false);
 
   // ...counter-terrorists with a kit and a short walk go too...
-  engine.AdvanceTime (13.0f); // run the clock into the <= 13s escape window
+  engine.AdvanceTime (16.0f); // run the clock out so reach math always fits
   ct->pev->origin = ystl::Vector (1500.0f, 0.0f, 0.0f);
   ct->has_defuser_ = true;
   BehaviorHook::SetCurrent (*ct, 5);

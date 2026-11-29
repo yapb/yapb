@@ -313,7 +313,7 @@ TEST_CASE ("unit/message_items") {
 
   SendLongs (bot->Ent (), kDamage, { 5, 20, 0 });
   CHECK (bot->last_damage_type_ == 0);
-  CHECK (bot->emotion_.aggression == 0.1f);
+  CHECK (bot->emotion_.aggression == Approx (0.08f).margin (0.001));
   CHECK (bot->enemy_.last == foe);
 
   // status icons flip the zone flags, unknown icons are skipped

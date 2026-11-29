@@ -970,7 +970,7 @@ ystl::Vector Bot::GetEnemyBodyOffset () {
   // the purpose of this function, is to make bot aiming not so ideal
 
   // without visibility data reuse the last known enemy origin
-  if (has_flag (enemy_parts_, Visibility::None)) {
+  if (enemy_parts_ == Visibility::None || game.IsNullEntity (enemy_.current)) {
     if (enemy_.target_origin.empty () && !enemy_.last_origin.empty () && !game.IsNullEntity (enemy_.last) &&
         has_flag (states_, Sense::SuspectEnemy)) {
       return enemy_.last_origin + GetBodyOffsetError (enemy_.last, enemy_.last_origin.distance (pev->origin));
