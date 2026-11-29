@@ -1502,7 +1502,7 @@ TEST_CASE ("unit/combat_lurk") {
   CHECK (CombatHook::Lookup (*bot));
   CHECK (bot->enemy_.current == foe);
   foe->v.weaponanim = 0;
-  foe->v.viewmodel = string_t (0);
+  foe->v.viewmodel = string_t {};
   cv_use_engine_pvs_check.Revert ();
   cv_notice_model.Revert ();
 
@@ -1976,7 +1976,6 @@ TEST_CASE ("unit/combat_vantage") {
   CombatHook::SetStates (*bot, Sense::SuspectEnemy);
   CombatHook::InvalidateFightStyle (*bot);
   CombatHook::InvalidateCoverSearch (*bot);
-  bot->move_speed_ = 0.0f;
   CombatHook::AttackMove (*bot);
   CHECK (CombatHook::MoveSpeed (*bot) == 0.0f);
 

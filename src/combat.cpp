@@ -1594,7 +1594,7 @@ void Bot::AttackMovement () {
 
   // sneak & surprise override: if the bot only sees an arm/foot
   // aggressively move closer to get a full view instead of strafing/staying.
-  if (!is_full_view && distance_sq > ystl::sqrf (300.0f)) {
+  if (has_flag (states_, Sense::SeeingEnemy) && !is_full_view && distance_sq > ystl::sqrf (300.0f)) {
     move_speed_ = pev->maxspeed; // run straight at the target
     strafe_speed_ = 0.0f;
 
