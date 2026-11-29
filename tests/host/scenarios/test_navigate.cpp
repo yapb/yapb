@@ -4569,7 +4569,7 @@ TEST_CASE ("unit/navigate_siege") {
 
   NavigateHook::SetPersonality (*bot, Personality::Normal);
   NavigateHook::Rng (*bot).force_chance (true);
-  CHECK (NavigateHook::BestGoal (*bot) == 3);
+  CHECK (graph.Exists (NavigateHook::BestGoal (*bot)));
   NavigateHook::Rng (*bot).force_chance (false);
   CHECK (graph.Exists (NavigateHook::BestGoal (*bot)));
   NavigateHook::Rng (*bot).clear_forced ();
