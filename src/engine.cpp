@@ -1038,6 +1038,62 @@ bool Game::LoadCsBinary () {
   return false;
 }
 
+namespace {
+
+// the logger may be called from worker threads (e.g. the http connectivity
+// check), but engine print functions are only safe on the main server thread.
+// lines from other threads are parked here and flushed on the next frame.
+#if defined(YSTL_WINDOWS)
+using NativeThreadId = DWORD;
+
+NativeThreadId CurrentThreadId () {
+  return GetCurrentThreadId ();
+}
+
+bool IsSameThread (NativeThreadId lhs, NativeThreadId rhs) {
+  return lhs == rhs;
+}
+#else
+using NativeThreadId = pthread_t;
+
+NativeThreadId CurrentThreadId () {
+  return pthread_self ();
+}
+
+bool IsSameThread (NativeThreadId lhs, NativeThreadId rhs) {
+  return pthread_equal (lhs, rhs) != 0;
+}
+#endif
+
+NativeThreadId main_thread_id_ {};
+bool main_thread_known_ = false;
+
+ystl::Mutex deferred_log_lock_ {};
+ystl::Array<ystl::String> deferred_log_ {};
+
+bool IsMainThread () {
+  return main_thread_known_ && IsSameThread (main_thread_id_, CurrentThreadId ());
+}
+
+void FlushDeferredLog () {
+  ystl::Array<ystl::String> pending {};
+  {
+    ystl::ScopedLock<ystl::Mutex> lock (deferred_log_lock_);
+
+    if (deferred_log_.empty ()) {
+      return;
+    }
+    pending = ystl::move (deferred_log_);
+    deferred_log_.clear ();
+  }
+
+  for (const auto &line : pending) {
+    game.SendServerMessage (line);
+  }
+}
+
+} // namespace
+
 bool Game::Postload () {
   // Metamod may detach the plugin before the first server activation
   ystl::timer_source.set_time_address (&globals->time);
@@ -1048,8 +1104,16 @@ bool Game::Postload () {
   bstor.CheckInstallLocation (); // check if installed just as in manual
 
   // register logger
+  main_thread_id_ = CurrentThreadId ();
+  main_thread_known_ = true;
+
   ystl::logger.initialize (bstor.BuildPath (StorageFile::LogFile), [] (const char *msg) {
     // log lines are runtime data, not translatable language keys, so they bypass the translation
+    if (!IsMainThread ()) {
+      ystl::ScopedLock<ystl::Mutex> lock (deferred_log_lock_);
+      deferred_log_.emplace (ystl::String (msg) + "\n");
+      return;
+    }
     game.SendServerMessage (ystl::strings.format ("%s\n", msg));
   });
 
@@ -1354,6 +1418,9 @@ void Game::UpdateFrame () {
 
   // balance bot difficulties
   bots.BalanceBotDifficulties ();
+
+  // print log lines that were produced by worker threads
+  FlushDeferredLog ();
 
   // flush print queue to users
   ctrl.FlushPrintQueue ();
