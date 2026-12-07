@@ -772,10 +772,10 @@ private:
   void TaskShootBreakable ();
 
   // immutable task descriptor (handler, resumable, name), indexed by id
-  static const ystl::Tuple<Task::Function, bool, ystl::StringRef> &TaskInfo (TaskId id);
+  static const ystl::Tuple<bot::Task::Function, bool, ystl::StringRef> &TaskInfo (TaskId id);
 
   // task handler lookup by id
-  static Task::Function TaskHandler (TaskId id);
+  static bot::Task::Function TaskHandler (TaskId id);
 
   // default resume flag for a task id
   static bool TaskResumable (TaskId id);
@@ -1250,7 +1250,7 @@ public:
   float GetConnectionTime ();
 
   // get current task pointer
-  Task *Task ();
+  bot::Task *Task ();
 
   // check if line of sight blocked by a smoke
   bool IsLineBlockedBySmoke (const ystl::Vector &from, const ystl::Vector &to);

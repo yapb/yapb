@@ -303,7 +303,7 @@ private:
   ystl::FixedArray<int32_t, ystl::to_underlying (Team::Num)> spawn_count_ {};
 
   // bot client command
-  Command bot_cmd_ {};
+  bot::Command bot_cmd_ {};
 
   edict_t *start_entity_ {};
   edict_t *local_entity_ {};
@@ -649,10 +649,10 @@ public:
 
   // send a bot command
   template <typename... Args> void Command (edict_t *ent, const char *fmt, Args &&...args) {
-    const auto result = ystl::fmtwrap ().exec (bot_cmd_.buffer, Command::kBufferSize, fmt, ystl::forward<Args> (args)...);
+    const auto result = ystl::fmtwrap ().exec (bot_cmd_.buffer, bot::Command::kBufferSize, fmt, ystl::forward<Args> (args)...);
 
     // snprintf returns the would-be length on truncation, clamp to the real one
-    bot_cmd_.length = result > 0 ? ystl::min (static_cast<size_t> (result), Command::kBufferSize - 1) : 0;
+    bot_cmd_.length = result > 0 ? ystl::min (static_cast<size_t> (result), bot::Command::kBufferSize - 1) : 0;
     PrepareBotArgs (ent);
   }
 
