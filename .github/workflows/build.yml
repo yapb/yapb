@@ -80,10 +80,20 @@ jobs:
       - name: Setup clang-cl
         # only the clang-cl job needs it; VS-bundled or plain runners are used
         # as-is. no JS action involved (they are all still Node 20).
+        # MSVC STL 14.52+ rejects clang-cl older than 22, so the runner-provided
+        # version is not enough - upgrade it when it lags behind.
         if: matrix.arch == 'windows-x86-clang-cl'
         run: |
-          if (!(Get-Command clang-cl -ErrorAction SilentlyContinue)) {
-            choco install llvm --version=21.1.0 -y --no-progress
+          $required = [version]'22.0.0'
+          $current = $null
+          if (Get-Command clang-cl -ErrorAction SilentlyContinue) {
+            $line = clang-cl --version | Select-Object -First 1
+            if ($line -match 'clang version (\d+\.\d+\.\d+)') {
+              $current = [version]$Matches[1]
+            }
+          }
+          if (-not $current -or $current -lt $required) {
+            choco install llvm --version=22.1.8 -y --no-progress
             echo "C:\Program Files\LLVM\bin" >> $env:GITHUB_PATH
             $env:PATH = "C:\Program Files\LLVM\bin;$env:PATH"
           }
