@@ -11,6 +11,9 @@ on:
     types: [published]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   amxx-include:
     name: amxx include
@@ -277,6 +280,8 @@ jobs:
         run: ctest --test-dir build/${{ matrix.preset }} --output-on-failure
 
   release:
+    permissions:
+      contents: write
     if: (github.event_name == 'push' && github.ref != 'refs/heads/winxp-mingw') || (github.event_name == 'release' && github.event.action == 'published')
     name: ${{ github.event_name == 'release' && 'release' || 'release-continuous' }}
     runs-on: ubuntu-latest
