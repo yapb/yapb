@@ -85,8 +85,16 @@ jobs:
         # as-is. no JS action involved (they are all still Node 20).
         if: matrix.arch == 'windows-x86-clang-cl'
         run: |
-          if (!(Get-Command clang-cl -ErrorAction SilentlyContinue)) {
-            choco install llvm --version=21.1.0 -y --no-progress
+          # the MSVC STL shipped with VS 2026 (14.52+) refuses clang < 22
+          # (error STL1000), and the runner image still ships LLVM 20.
+          $major = 0
+          if (Get-Command clang-cl -ErrorAction SilentlyContinue) {
+            if ((clang-cl --version | Select-Object -First 1) -match 'clang version (\d+)') {
+              $major = [int]$Matches[1]
+            }
+          }
+          if ($major -lt 22) {
+            choco upgrade llvm -y --no-progress
             echo "C:\Program Files\LLVM\bin" >> $env:GITHUB_PATH
             $env:PATH = "C:\Program Files\LLVM\bin;$env:PATH"
           }
