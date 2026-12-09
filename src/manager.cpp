@@ -40,6 +40,13 @@ void Manager::CreateKillerEntity () {
 
   killer_entity_ = engfuncs.pfnCreateNamedEntity ("trigger_hurt");
 
+  // the game DLL can refuse the class (modded/limited entity table), and the
+  // caller falls back to ClientKill, so never touch a missing edict
+  if (game.IsNullEntity (killer_entity_)) {
+    killer_entity_ = nullptr;
+    return;
+  }
+
   killer_entity_->v.dmg = kInfiniteDistance;
   killer_entity_->v.dmg_take = 1.0f;
   killer_entity_->v.dmgtime = 2.0f;

@@ -31,6 +31,24 @@ TEST_CASE ("unit/engine_tables") {
   CHECK (strcmp (foreign.chars (), "world-outside") == 0);
   CHECK (foreign.str () == "world-outside");
 
+  // Spark's arena is close to modules, so a foreign pointer can produce an
+  // in-range offset; it must not be trusted unless the engine maps it back.
+  {
+    const char *literal = "spark-in-range";
+    const char *saved_base = ::globals->pStringBase;
+    auto saved_from_index = engfuncs.pfnSzFromIndex;
+
+    ::globals->pStringBase = reinterpret_cast<const char *> (reinterpret_cast<uintptr_t> (literal) - 16);
+    engfuncs.pfnSzFromIndex = [] (int) -> const char * { return ""; };
+
+    const string_t in_range (literal);
+
+    engfuncs.pfnSzFromIndex = saved_from_index;
+    ::globals->pStringBase = saved_base;
+
+    CHECK (strcmp (in_range.chars (), literal) == 0);
+  }
+
   // globals are live: time, client limits and renderer detection
   CHECK (game.Time () == 1.0f);
   CHECK (game.MaxClients () == 16);
