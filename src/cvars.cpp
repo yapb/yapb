@@ -97,20 +97,7 @@ void CvarRegistry::Register (bool game_vars) {
         reg.name = self.RegName ();
         reg.string = self.RegValue ();
 
-        // xash3d extended cvar marker, sized against the pointer width
-        constexpr uintptr_t kSentinel = []<typename T = void *> () {
-          if constexpr (sizeof (T) == 8) {
-            return static_cast<uintptr_t> (0xDEADBEEFDEADBEEFULL);
-          }
-          else {
-            return static_cast<uintptr_t> (0xDEADBEEFu);
-          }
-        }();
-
-        // xash3d picks the description up when next holds the sentinel
-        if (game.Is (GameFlags::Xash3D) && !ystl::strings.is_empty (reg.desc)) {
-          reg.next = reinterpret_cast<void *> (kSentinel);
-        }
+        reg.next = nullptr; // short cvar_t: Xash3D extended layout crashes in Cvar_DirectFullSet/realloc
 
         // fix metamod' memlocs not found
         if (game.Is (GameFlags::Metamod)) {
