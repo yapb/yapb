@@ -1081,12 +1081,13 @@ bool Game::Postload () {
   // set the app name
   ystl::plat.set_app_name (product.name.chars ());
 
-  DetectXashEngine ();
-
   // spark advertises its engine/ABI through cvars so plugins do not have to
   // guess the BSP layout from renderer modules or the HL25 flag
   if (engfuncs.pfnCVarGetPointer ("spark_engine") != nullptr) {
     game_flags_ |= GameFlags::Spark;
+  }
+  else {
+    DetectXashEngine ();
   }
 
   // register bot cvars
@@ -1136,7 +1137,14 @@ bool Game::Postload () {
     game_flags_ |= GameFlags::ReHLDS;
   }
 
-  if (ystl::plat.android || ystl::plat.emscripten) {
+  if (Is (GameFlags::Spark)) {
+    game_flags_ |= (GameFlags::Modern | GameFlags::HasBotVoice | GameFlags::HasStudioModels);
+
+    if (Is (GameFlags::Metamod)) {
+      return true; // plugin host owns the game DLL
+    }
+  }
+  else if (ystl::plat.android || ystl::plat.emscripten) {
     game_flags_ |= (GameFlags::Xash3D | GameFlags::Mobility | GameFlags::HasBotVoice | GameFlags::ReGameDLL);
 
     if (Is (GameFlags::Metamod)) {
