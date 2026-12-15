@@ -37,42 +37,54 @@ target_include_directories(yapb_flags SYSTEM INTERFACE
 )
 
 # android parent owns the toolchain flags, so only defines and includes apply
+set(YAPB_EMSCRIPTEN FALSE)
+if(CMAKE_SYSTEM_NAME MATCHES "Emscripten")
+  set(YAPB_EMSCRIPTEN TRUE)
+endif()
+
 if(CLANG_OR_GCC AND NOT ANDROID)
-  list(APPEND _cflags -pipe -fno-threadsafe-statics -pthread)
+  list(APPEND _cflags -pipe -fno-threadsafe-statics)
   list(APPEND _cflags -fno-exceptions -fno-rtti)
 
-  if(NOT VITA AND NOT CMAKE_SYSTEM_NAME MATCHES "Emscripten")
-    list(APPEND _strict_cflags -Wall -Wextra -Wpedantic -Werror)
+  if(YAPB_EMSCRIPTEN)
+    list(APPEND _cflags -DYSTL_DISABLE_SIMD -DYSTL_ARCH_NON_X86)
+  else()
+    list(APPEND _cflags -pthread)
+    if(NOT VITA)
+      list(APPEND _strict_cflags -Wall -Wextra -Wpedantic -Werror)
+    endif()
   endif()
 
   list(APPEND _cflags -Wno-date-time -D_FILE_OFFSET_BITS=64)
 
-  if(NOT YAPB_NATIVE AND NOT CPU_NON_X86 AND NOT IS_ZIG)
-    list(APPEND _cflags -mtune=generic)
-  endif()
-
-  if(_PROC STREQUAL "aarch64")
-    if(NOT IS_ZIG)
-      list(APPEND _cflags -march=armv8-a+fp+simd)
-    endif()
-  elseif(NOT CPU_NON_X86)
-    if(NOT YAPB_NOSIMD)
-      # xp mirrors msvc /arch:SSE2 (sse2 only)
-      if(YAPB_WINXP)
-        list(APPEND _cflags -msse -msse2 -mfpmath=sse)
-      else()
-        list(APPEND _cflags -msse -msse2 -msse3 -mssse3 -mfpmath=sse)
-      endif()
+  if(NOT YAPB_EMSCRIPTEN)
+    if(NOT YAPB_NATIVE AND NOT CPU_NON_X86 AND NOT IS_ZIG)
+      list(APPEND _cflags -mtune=generic)
     endif()
 
-    if(YAPB_NATIVE)
-      list(APPEND _cflags -march=native)
-    elseif(YAPB_64BIT)
+    if(_PROC STREQUAL "aarch64")
       if(NOT IS_ZIG)
-        list(APPEND _cflags -march=x86-64)
+        list(APPEND _cflags -march=armv8-a+fp+simd)
       endif()
-    else()
-      list(APPEND _cflags -march=i686)
+    elseif(NOT CPU_NON_X86)
+      if(NOT YAPB_NOSIMD)
+        # xp mirrors msvc /arch:SSE2 (sse2 only)
+        if(YAPB_WINXP)
+          list(APPEND _cflags -msse -msse2 -mfpmath=sse)
+        else()
+          list(APPEND _cflags -msse -msse2 -msse3 -mssse3 -mfpmath=sse)
+        endif()
+      endif()
+
+      if(YAPB_NATIVE)
+        list(APPEND _cflags -march=native)
+      elseif(YAPB_64BIT)
+        if(NOT IS_ZIG)
+          list(APPEND _cflags -march=x86-64)
+        endif()
+      else()
+        list(APPEND _cflags -march=i686)
+      endif()
     endif()
   endif()
 
@@ -96,7 +108,7 @@ if(CLANG_OR_GCC AND NOT ANDROID)
     endif()
   endif()
 
-  if(NOT APPLE)
+  if(NOT APPLE AND NOT YAPB_EMSCRIPTEN)
     if(IS_ZIG OR CMAKE_CROSSCOMPILING OR (WIN32 AND NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang"))
       list(APPEND _ldflags -static-libgcc)
     endif()
@@ -191,7 +203,7 @@ if(CLANG_OR_GCC AND NOT ANDROID)
   endif()
 
   # android owns the abi via its toolchain, never force a bitness there
-  if(ANDROID)
+  if(ANDROID OR YAPB_EMSCRIPTEN)
     list(APPEND _cflags -fPIC)
     list(APPEND _ldflags -fPIC)
     set(_yapb_no_pic OFF)
@@ -216,20 +228,22 @@ if(CLANG_OR_GCC AND NOT ANDROID)
     list(APPEND _ldflags -nostdlib++)
   endif()
 
-  list(APPEND _strict_cflags
-    -Wcast-align -Wdouble-promotion -Wredundant-decls
-    -Wcast-qual -Wctor-dtor-privacy -Wold-style-cast
-    -Woverloaded-virtual -Wsign-promo -Wzero-as-null-pointer-constant
-    -Wextra-semi -Wconversion -Wsign-conversion -Wnull-dereference -Wfloat-equal
-    -Wshadow -Wformat=2 -Wundef -Wnon-virtual-dtor -Wimplicit-fallthrough
-  )
+  if(NOT YAPB_EMSCRIPTEN)
+    list(APPEND _strict_cflags
+      -Wcast-align -Wdouble-promotion -Wredundant-decls
+      -Wcast-qual -Wctor-dtor-privacy -Wold-style-cast
+      -Woverloaded-virtual -Wsign-promo -Wzero-as-null-pointer-constant
+      -Wextra-semi -Wconversion -Wsign-conversion -Wnull-dereference -Wfloat-equal
+      -Wshadow -Wformat=2 -Wundef -Wnon-virtual-dtor -Wimplicit-fallthrough
+    )
 
-  if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-    list(APPEND _strict_cflags -Wrange-loop-construct -Wsuggest-override)
-  endif()
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+      list(APPEND _strict_cflags -Wrange-loop-construct -Wsuggest-override)
+    endif()
 
-  if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-    list(APPEND _strict_cflags -Wlogical-op -Wduplicated-cond -Wduplicated-branches -Weffc++ -Wsuggest-override)
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+      list(APPEND _strict_cflags -Wlogical-op -Wduplicated-cond -Wduplicated-branches -Weffc++ -Wsuggest-override)
+    endif()
   endif()
 
   # executes via the compiler driver, so compile flags belong on the link line too
@@ -298,7 +312,7 @@ function(yapb_configure_target _tgt)
 
   # per-target so single-tu modules can opt out: lto codegen emits libcalls
   # missing from 32-bit libc (wmem, long-double math) breaking the dll load
-  if(YAPB_LTO AND NOT _YC_NOLTO AND NOT CMAKE_BUILD_TYPE MATCHES "Debug" AND NOT (APPLE AND IS_ZIG))
+  if(YAPB_LTO AND NOT _YC_NOLTO AND NOT YAPB_EMSCRIPTEN AND NOT CMAKE_BUILD_TYPE MATCHES "Debug" AND NOT (APPLE AND IS_ZIG))
     if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
       set(_lto_flag -flto=auto)
     else()

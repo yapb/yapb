@@ -1069,11 +1069,11 @@ bool Game::Postload () {
   ensure_bot_path_exists (folders.data, folders.podbot);
 
   // set out user agent for http stuff
-  ystl::http.set_user_agent (ystl::strings.format ("%s/%s", product.name, product.version));
+  http.SetUserAgent (ystl::strings.format ("%s/%s", product.name, product.version));
 
 #if defined(YSTL_WITH_TLS)
   // tls certificate bundle shipped with the package, without it https is unverified
-  if (!ystl::http.set_ca_file (ystl::strings.join_path (bstor.GetRunningPath (), folders.config, folders.extra, "cacert.pem"))) {
+  if (!http.SetCaFile (ystl::strings.join_path (bstor.GetRunningPath (), folders.config, folders.extra, "cacert.pem"))) {
     ystl::logger.error ("https ca bundle is missing, tls connections will be unverified");
   }
 #endif

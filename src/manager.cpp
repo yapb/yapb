@@ -2661,7 +2661,8 @@ void ThreadWorker::Startup (int workers) {
   ConVarRef timescale ("sys_timescale");
 
   // disable worker if requested via env variable or workers are disabled
-  if (is_legacy_game || workers == 0 || timescale.Value () > 0 || (!disable_worker_env.empty () && disable_worker_env == "1")) {
+  if (ystl::plat.emscripten || is_legacy_game || workers == 0 || timescale.Value () > 0 ||
+      (!disable_worker_env.empty () && disable_worker_env == "1")) {
     return;
   }
   pool_ = ystl::make_unique<ystl::ThreadPool> ();

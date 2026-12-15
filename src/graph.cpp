@@ -1285,7 +1285,7 @@ ystl::String GraphUrlResolver::DownloadBase () {
   }
 
   // download is https-only and has no plain http source, so on builds without tls it fails loudly with HttpOnly at request time
-  if (!ystl::http.has_tls_support () && base.starts_with ("https://")) {
+  if (!http.HasTlsSupport () && base.starts_with ("https://")) {
     WarnNoTlsOnce ("graph download", raw, "Download requires https and is unavailable.");
   }
   return base;
@@ -1302,7 +1302,7 @@ ystl::String GraphUrlResolver::UploadBase () {
   }
 
   // the workers are https-only, downgrade our own aliases to the legacy http upload
-  if (!ystl::http.has_tls_support () && base.starts_with ("https://") && (alias == Alias::Workers || alias == Alias::Russia)) {
+  if (!http.HasTlsSupport () && base.starts_with ("https://") && (alias == Alias::Workers || alias == Alias::Russia)) {
     WarnNoTlsOnce ("graph upload", raw, "Falling back to plain http.");
 
     return Endpoint ("GraphLegacyUpload", kLegacyUploadUrl);
@@ -1355,7 +1355,7 @@ bool GraphUrlResolver::CanDownload () {
 
 bool GraphUrlResolver::CanCollect () {
   // collect exists only on the worker (https), without https it's forbidden
-  if (!ystl::http.has_tls_support ()) {
+  if (!http.HasTlsSupport ()) {
     return false;
   }
   return UploadBase ().starts_with ("https://");
@@ -1411,7 +1411,7 @@ void Graph::SyncCollectOnline () {
   };
 
   // download collection diff
-  if (!ystl::http.download_file (collect_url, local_file)) {
+  if (!http.DownloadFile (collect_url, local_file)) {
     unlink_temporary ();
     return;
   }
@@ -1457,7 +1457,7 @@ void Graph::SyncCollectOnline () {
       if (hdr.magic == kStorageMagic && !has_flag (hdr.options, StorageOption::Analyzed) && hdr.length > 48) {
 
         // upload is a plain POST to the base as-is, identical on worker and legacy
-        ystl::http.upload_file (graph_urls.UploadUrl (), lg);
+        http.UploadFile (graph_urls.UploadUrl (), lg);
       }
       gp.close ();
     }
@@ -1465,7 +1465,7 @@ void Graph::SyncCollectOnline () {
 }
 
 void Graph::CollectOnline () {
-  if (is_online_collected_ || !cv_graph_auto_collect_db) {
+  if (is_online_collected_ || !cv_graph_auto_collect_db || !worker.Available ()) {
     return;
   }
 

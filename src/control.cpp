@@ -1083,7 +1083,7 @@ CommandResult Control::CmdNodeUpload () {
   Msg ("\n");
 
   // try to upload the file
-  if (ystl::http.upload_file (upload_url, bstor.BuildPath (StorageFile::Graph))) {
+  if (http.UploadFile (upload_url, bstor.BuildPath (StorageFile::Graph))) {
     const auto download_base = graph_urls.DownloadBase ();
 
     Msg ("Graph file was successfully validated and uploaded to the %s Graph DB (%s).", product.name,
@@ -1095,7 +1095,7 @@ CommandResult Control::CmdNodeUpload () {
   }
   else {
     ystl::String status {};
-    auto code = ystl::http.get_last_status_code ();
+    auto code = http.GetLastStatusCode ();
 
     if (code == HttpClientResult::Forbidden) {
       status = "AlreadyExists";
@@ -1606,20 +1606,24 @@ CommandResult Control::CmdDebugMemory () {
 CommandResult Control::CmdDebugHttp () {
   Msg ("resolver: getaddrinfo (AF_INET only, dns timeout 3000ms).");
 
-#if defined(YSTL_WITH_TLS)
-  Msg ("tls: supported (vendored mbedtls).");
-#else
-  Msg ("tls: unsupported (https fails with HttpOnly).");
-#endif
+  if (http.HasTlsSupport ()) {
+    Msg ("tls: supported (%s).", http.HasBridge () ? "browser bridge" : "vendored mbedtls");
+  }
+  else {
+    Msg ("tls: unsupported (https fails with HttpOnly).");
+  }
 
   const auto ca_path = ystl::strings.join_path (bstor.GetRunningPath (), folders.config, folders.extra, "cacert.pem");
-  Msg ("cacert: %s (%s).", ca_path.chars (), ystl::http.has_ca_bundle () ? "loaded" : "missing, https is unverified");
+  Msg ("cacert: %s (%s).", ca_path.chars (), http.HasCaBundle () ? "loaded" : "missing, https is unverified");
 
+  if (http.HasBridge ()) {
+    Msg ("bridge: active.");
+  }
   Msg ("download: %s.", graph_urls.DownloadBase ().chars ());
   Msg ("upload: %s.", graph_urls.UploadBase ().chars ());
   Msg ("download url: %s.", graph_urls.DownloadUrl (game.GetMapName ()).chars ());
   Msg ("can download: %s, can collect: %s.", graph_urls.CanDownload () ? "yes" : "no", graph_urls.CanCollect () ? "yes" : "no");
-  Msg ("last http status: %d.", static_cast<int> (ystl::http.get_last_status_code ()));
+  Msg ("last http status: %d.", static_cast<int> (http.GetLastStatusCode ()));
 
   return CommandResult::Handled;
 }

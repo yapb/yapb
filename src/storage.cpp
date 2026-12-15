@@ -19,6 +19,15 @@ template <typename U, ReservePolicy R> bool Storage::Load (ystl::Array<U, R> &da
 
   ystl::MemFile file (filename); // open the file
 
+  // restore browser-persisted data before trying network downloads
+  if (!file && http.HasBridge ()) {
+    const auto persistent_path = BuildPath (StorageToBotFile (type.option), false);
+
+    if (http.LoadPersistentFile (persistent_path)) {
+      file.open (filename);
+    }
+  }
+
   // if graph & attempted to load multiple times, bail out, we're failed
   if (is_graph && ++retries_ > 2) {
     ResetRetries ();
@@ -29,7 +38,7 @@ template <typename U, ReservePolicy R> bool Storage::Load (ystl::Array<U, R> &da
   // downloader for graph
   auto download = [&] () -> bool {
     ctrl.Debug ("Graph download debug: url='%s' base='%s' tls=%d.", cv_graph_url.As<ystl::StringRef> ().chars (),
-      graph_urls.DownloadBase ().chars (), ystl::http.has_tls_support () ? 1 : 0);
+      graph_urls.DownloadBase ().chars (), http.HasTlsSupport () ? 1 : 0);
 
     if (!graph.CanDownload ()) {
       ctrl.Debug ("Graph download skipped, downloads disabled or empty url.");
@@ -44,12 +53,12 @@ template <typename U, ReservePolicy R> bool Storage::Load (ystl::Array<U, R> &da
     }
 
     // try to download
-    if (ystl::http.download_file (from_download, to_download)) {
+    if (http.DownloadFile (from_download, to_download)) {
       ctrl.Msg ("%s file '%s' successfully downloaded. Processing...", type.name, filename);
       return true;
     }
     else {
-      const auto code = ystl::http.get_last_status_code ();
+      const auto code = http.GetLastStatusCode ();
 
       ctrl.Msg ("Can't download '%s' from '%s' to '%s'... (%d).", filename, from_download, to_download, code);
 
@@ -336,6 +345,8 @@ template <typename U, ReservePolicy R> bool Storage::Save (const ystl::Array<U, 
     ystl::logger.error ("Unable to compress %s data (filename: '%s').", type.name, filename);
     return false;
   }
+  file.close ();
+  http.SavePersistentFile (filename);
   return true;
 }
 
@@ -450,6 +461,7 @@ void Storage::UnlinkFromDisk (bool only_training_data, bool silence_messages) {
   unlinkable.emplace (BuildPath (StorageFile::Pathmatrix)); // corresponding to matrix
 
   for (const auto &item : unlinkable) {
+    http.DeletePersistentFile (item);
     if (ystl::plat.file_exists (item.chars ())) {
       ystl::plat.remove_file (item.chars ());
 

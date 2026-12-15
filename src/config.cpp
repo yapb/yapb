@@ -167,7 +167,7 @@ void Config::LoadMainConfig (bool is_first_load) {
 
   // startup the sockets on windows and check if our host is available
   if (is_first_load) {
-    ystl::http.startup (
+    http.Startup (
       conf.FetchCustom ("CheckConnectivityHost"), "Bot is unable to check network availability. Networking features are disabled.");
   }
 

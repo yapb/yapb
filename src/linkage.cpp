@@ -857,6 +857,7 @@ YSTL_EXPORT int Meta_Detach (PLUG_LOADTIME now, PL_UNLOAD_REASON reason) {
     return HLFalse; // returning FALSE prevents metamod from unloading this plugin
   }
   bot::game.Shutdown ();
+  bot::http.SetBridge (nullptr);
 
   return HLTrue;
 }
@@ -866,6 +867,11 @@ YSTL_EXPORT void Meta_Init () {
   // function to give plugin a chance to determine is plugin running under metamod or not
 
   bot::game.AddGameFlag (bot::GameFlags::Metamod);
+}
+
+YSTL_EXPORT void Meta_WasmBridge (IMetaWasmBridge *bridge) {
+  // optional browser host bridge; native hosts simply never call this export
+  bot::http.SetBridge (bridge);
 }
 
 // games GiveFnptrsToDll is a bit tricky

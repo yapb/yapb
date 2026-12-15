@@ -13,6 +13,7 @@
 #include <linkage/goldsrc.h>
 #include <linkage/metamod.h>
 #include <linkage/physint.h>
+#include <linkage/wasm_bridge.h>
 
 // plugin (amxx module) overrides for a bot
 namespace bot {
@@ -45,6 +46,7 @@ class TickManager;
 #include "sounds.h"
 #include "config.h"
 
+#include "http.h"
 #include "engine.h"
 #include "rehlds.h"
 

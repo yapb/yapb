@@ -98,6 +98,7 @@ set(SRC
   "src/funmode.cpp"
   "src/graph.cpp"
   "src/hooks.cpp"
+  "src/http.cpp"
   "src/linkage.cpp"
   "src/manager.cpp"
   "src/message.cpp"
@@ -118,6 +119,9 @@ set(SRC
 
 if(CMAKE_SYSTEM_NAME MATCHES "Emscripten")
   add_executable(${PROJECT_NAME} ${SRC})
+  set_target_properties(${PROJECT_NAME} PROPERTIES
+    SUFFIX ".wasm"
+    LINK_FLAGS "-sSIDE_MODULE=1 -sEXPORTED_FUNCTIONS=['_Meta_Init','_Meta_Query','_Meta_Attach','_Meta_Detach','_Meta_WasmBridge','_GiveFnptrsToDll'] -Wl,--allow-undefined")
 else()
   add_library(${PROJECT_NAME} SHARED ${SRC})
 endif()
@@ -208,7 +212,9 @@ endif()
 if(ANDROID)
   target_link_libraries(${PROJECT_NAME} PRIVATE m dl log)
 elseif(NOT VITA AND NOT WIN32 AND NOT APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  target_link_libraries(${PROJECT_NAME} PRIVATE m dl pthread)
+  if(NOT CMAKE_SYSTEM_NAME MATCHES "Emscripten")
+    target_link_libraries(${PROJECT_NAME} PRIVATE m dl pthread)
+  endif()
 endif()
 
 # mingw needs the system libs after the objects: gnu ld is order sensitive,

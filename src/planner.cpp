@@ -908,7 +908,9 @@ void PathPlanner::Init () {
   // float division: integer math truncates small graphs to zero megabytes
   const float memory_use =
     static_cast<float> (sizeof (FloydWarshallAlgo::Matrix) * ystl::sqrf (static_cast<size_t> (length))) / 1024.0f / 1024.0f;
-  const float limit_in_mb = cv_path_floyd_memory_limit.As<float> ();
+
+  // no worker thread in the browser; dijkstra avoids an inline O(n^3) matrix rebuild
+  const float limit_in_mb = ystl::plat.emscripten ? 0.0f : cv_path_floyd_memory_limit.As<float> ();
 
   // limits can change at runtime, always re-evaluate
   memory_limit_hit_ = false;
