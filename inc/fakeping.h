@@ -60,6 +60,7 @@ private:
   PingBitMsg payload_ {};
   bool payload_dirty_ { true };
   int32_t payload_count_ { -1 };
+  uint32_t sent_holders_ {};
 
 private:
   // rebuilds the shared bot payload

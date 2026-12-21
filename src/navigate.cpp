@@ -658,7 +658,7 @@ void Bot::IgnoreCollision () {
 void Bot::DoPlayerAvoidance (const ystl::Vector &) {
   avoid_.in_narrow = false;
 
-  if (IsOnLadder () || pev->solid == SOLID_NOT || cv_has_team_semiclip || game.Is (GameFlags::FreeForAll) || HasUninterruptibleTask ()) {
+  if (IsOnLadder () || IgnoresTeammateCollisions () || game.Is (GameFlags::FreeForAll) || HasUninterruptibleTask ()) {
     return; // no player avoiding when with semiclip plugin
   }
 
@@ -944,7 +944,8 @@ bool Bot::DetectStuckStatus (const ystl::Vector &dir_normal) {
 
   // check for ladder path
   const bool is_on_ladder_path = has_flag (path_flags_, NodeFlag::Ladder) && IsPreviousLadder ();
-  const bool can_probe_blocker = !is_on_ladder_path && !IsOnLadder ();
+  // approaching a ladder: the wall behind it is the target, not a blocker
+  const bool can_probe_blocker = !is_on_ladder_path && !IsApproachingLadder () && !IsOnLadder ();
   edict_t *blocker = nullptr;
 
   // test if there's something ahead blocking the way before the generic stuck checks
@@ -1779,37 +1780,39 @@ bool Bot::UpdateNavigation () {
       buttons_.PressJump ();
     }
 
-    // prevent bots-towers on ladders
-    for (const auto &client : clients) {
-      if (!client.IsTeammate (team_, Ent ())) {
-        continue;
-      }
-
-      const ystl::Vector client2_d = client.origin.get2d ();
-      const ystl::Vector ladder2_d = path_origin_.get2d ();
-
-      if ((client2_d - ladder2_d).length_sq () >= ystl::sqrf (40.0f)) {
-        continue;
-      }
-
-      Trace::Result tr {};
-      trace.Hull (GetEyesPos (), path_origin_, TraceIgnore::Monsters, IsDucking () ? head_hull : human_hull, Ent (), &tr);
-
-      if (tr.hit == client.ent && ystl::abs (pev->origin.z - client.ent->v.origin.z) > 15.0f) {
-        for (const auto &prev : previous_nodes_) {
-          if (graph.Exists (prev) && !has_flag (graph[prev].flags, NodeFlag::Ladder)) {
-            const auto current_task = Task ();
-
-            if (current_task->id != TaskId::MoveTo || !ystl::fequal (current_task->desire, static_cast<float> (TaskPri::kPlantBomb))) {
-              if (graph.Exists (prev_node_index)) {
-                ChangeNodeIndex (prev_node_index);
-              }
-              StartTask (TaskId::MoveTo, TaskPri::kPlantBomb, prev, 0.0f, true);
-            }
-            break;
-          }
+    // prevent bots-towers on ladders, unless teammates can pass through each other
+    if (!IgnoresTeammateCollisions ()) {
+      for (const auto &client : clients) {
+        if (!client.IsTeammate (team_, Ent ()) || client.ent->v.solid == SOLID_NOT) {
+          continue;
         }
-        break;
+
+        const ystl::Vector client2_d = client.origin.get2d ();
+        const ystl::Vector ladder2_d = path_origin_.get2d ();
+
+        if ((client2_d - ladder2_d).length_sq () >= ystl::sqrf (40.0f)) {
+          continue;
+        }
+
+        Trace::Result tr {};
+        trace.Hull (GetEyesPos (), path_origin_, TraceIgnore::Monsters, IsDucking () ? head_hull : human_hull, Ent (), &tr);
+
+        if (tr.hit == client.ent && ystl::abs (pev->origin.z - client.ent->v.origin.z) > 15.0f) {
+          for (const auto &prev : previous_nodes_) {
+            if (graph.Exists (prev) && !has_flag (graph[prev].flags, NodeFlag::Ladder)) {
+              const auto current_task = Task ();
+
+              if (current_task->id != TaskId::MoveTo || !ystl::fequal (current_task->desire, static_cast<float> (TaskPri::kPlantBomb))) {
+                if (graph.Exists (prev_node_index)) {
+                  ChangeNodeIndex (prev_node_index);
+                }
+                StartTask (TaskId::MoveTo, TaskPri::kPlantBomb, prev, 0.0f, true);
+              }
+              break;
+            }
+          }
+          break;
+        }
       }
     }
   }
@@ -3686,13 +3689,14 @@ bool Bot::AdvanceMovement () {
         }
 
         // bot not already on ladder but will be soon?
-        if (has_flag (graph[dest_index].flags, NodeFlag::Ladder) && !IsOnLadder ()) {
+        if (has_flag (graph[dest_index].flags, NodeFlag::Ladder) && !IsOnLadder () && !IgnoresTeammateCollisions ()) {
 
           // get ladder nodes used by other (first moving) bots
           for (const auto &other : bots) {
 
             // if another bot uses this ladder, wait 3 secs
-            if (&other != this && other.is_alive_ && other.current_node_index_ == dest_index && other.IsOnLadder ()) {
+            if (&other != this && other.is_alive_ && other.current_node_index_ == dest_index && other.IsOnLadder () &&
+                !other.IgnoresTeammateCollisions () && other.Ent ()->v.solid != SOLID_NOT) {
               StartTask (TaskId::Pause, TaskPri::kPause, kInvalidNodeIndex, game.Time () + 3.0f, false);
               return true;
             }
@@ -4328,12 +4332,12 @@ bool Bot::IsOccupiedNode (int index, bool need_zero_velocity) {
     return true;
   }
 
-  if (pev->solid == SOLID_NOT) {
+  if (IgnoresTeammateCollisions ()) {
     return false;
   }
 
   for (const auto &client : clients) {
-    if (!client.IsTeammate (team_, Ent ())) {
+    if (!client.IsTeammate (team_, Ent ()) || client.ent->v.solid == SOLID_NOT) {
       continue;
     }
 

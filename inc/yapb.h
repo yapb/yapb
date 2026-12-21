@@ -627,6 +627,19 @@ private:
     return pev->movetype == MOVETYPE_FLY;
   }
 
+  // check if teammate collisions should be ignored (semiclip plugin or non-solid self)
+  bool IgnoresTeammateCollisions () const {
+    return cv_has_team_semiclip || pev->solid == SOLID_NOT;
+  }
+
+  // check if bot is closing in on a ladder node from a non-ladder one
+  bool IsApproachingLadder () const {
+    const auto prev_node_index = previous_nodes_[0];
+    return has_flag (path_flags_, NodeFlag::Ladder) && graph.Exists (prev_node_index) &&
+           !has_flag (graph[prev_node_index].flags, NodeFlag::Ladder) &&
+           pev->origin.distance_sq (path_origin_) < ystl::sqrf (64.0f);
+  }
+
   // check if bot is on ground or partial ground
   bool IsOnFloor () const {
     return !!(pev->flags & (FL_ONGROUND | FL_PARTIALGROUND));

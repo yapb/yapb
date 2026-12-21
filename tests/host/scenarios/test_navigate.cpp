@@ -1420,6 +1420,50 @@ TEST_CASE ("unit/navigate_move") {
   CHECK (!NavigateHook::Stuck (*bot));
   bot->pev->origin = ystl::Vector (0.0f, 0.0f, 0.0f);
 
+  // ...approaching a ladder ignores the wall behind it as a blocker...
+  NavigateHook::SetPathFlags (*bot, NodeFlag::Ladder);
+  NavigateHook::SetPrevNode (*bot, 0, 0);
+  NavigateHook::SetPathOriginVec (*bot, ystl::Vector (50.0f, 0.0f, 0.0f));
+  bot->pev->origin = ystl::Vector (0.0f, 0.0f, 0.0f);
+  bot->pev->velocity = ystl::Vector (100.0f, 0.0f, 0.0f);
+  NavigateHook::SetMoveSpeed (*bot, 100.0f);
+  NavigateHook::SetMovedDistance (*bot, 1000.0f);
+  NavigateHook::SetPrevSpeed (*bot, 0.0f);
+  NavigateHook::SetStuckAccum (*bot, 0.0f);
+  NavigateHook::ClearStuckLatch (*bot);
+  engine.AdvanceTime (0.3f);
+  engine.SetTraceLineHook ([&] (const float *v1, const float *v2, int no_monsters, edict_t *skip, TraceResult *out) {
+    (void)v2;
+    (void)no_monsters;
+    (void)skip;
+    testhost::FakeEngine::TraceNoHit (v1, v2, no_monsters, skip, out);
+    out->flFraction = 0.5f;
+    out->pHit = wall;
+  });
+  engine.SetTraceHullHook ([&] (const float *v1, const float *v2, int no_monsters, edict_t *skip, TraceResult *out) {
+    (void)v2;
+    (void)no_monsters;
+    (void)skip;
+    testhost::FakeEngine::TraceNoHit (v1, v2, no_monsters, skip, out);
+    out->flFraction = 0.5f;
+    out->pHit = wall;
+  });
+  CHECK (!NavigateHook::StuckStatus (*bot, forward));
+  CHECK (!NavigateHook::FirstCollideStarted (*bot));
+  NavigateHook::SetPathOriginVec (*bot, ystl::Vector (200.0f, 0.0f, 0.0f));
+  CHECK (!NavigateHook::StuckStatus (*bot, forward));
+  CHECK (NavigateHook::FirstCollideStarted (*bot));
+  engine.AdvanceTime (0.3f);
+  CHECK (NavigateHook::StuckStatus (*bot, forward));
+  NavigateHook::SetPathFlags (*bot, static_cast<NodeFlag> (0));
+  NavigateHook::IgnoreColl (*bot);
+  NavigateHook::ClearStuckLatch (*bot);
+  NavigateHook::SetStuckAccum (*bot, 0.0f);
+  bot->pev->velocity = ystl::Vector (0.0f, 0.0f, 0.0f);
+  engine.SetTraceLineHook (nullptr);
+  engine.SetTraceHullHook (nullptr);
+  engine.AdvanceTime (0.7f);
+
   // breakable ahead schedules shooting instead of stuck
   // (past the post-spawn decor grace period, moving at full speed)
   bot->pev->maxspeed = 270.0f;
@@ -3807,6 +3851,20 @@ TEST_CASE ("unit/navigate_avoid2") {
   NavigateHook::SetLastDamage (*bot, 0.0f);
   bot->pev->velocity = ystl::Vector (0.0f, 0.0f, 0.0f);
 
+  // ...semiclip and non-solid mates do not occupy nodes...
+  prep_bot (bot, ystl::Vector (0.0f, 0.0f, 0.0f));
+  prep_bot (mate, ystl::Vector (8.0f, 0.0f, 0.0f));
+  NavigateHook::ChangeNode (*bot, 0);
+  NavigateHook::ChangeNode (*mate, 0);
+  clients.Update ();
+  CHECK (NavigateHook::Occupied (*bot, 0, false));
+  cv_has_team_semiclip.Set (1);
+  CHECK (!NavigateHook::Occupied (*bot, 0, false));
+  cv_has_team_semiclip.Set (0);
+  mate->pev->solid = SOLID_NOT;
+  CHECK (!NavigateHook::Occupied (*bot, 0, false));
+  mate->pev->solid = SOLID_BBOX;
+
   bots.Destroy ();
   table.pfnServerDeactivate ();
   testhost::CloseFakeCs (cs);
@@ -5276,6 +5334,15 @@ TEST_CASE ("unit/navigate_pinnacle") {
   NavigateHook::UpdateNav (*bot);
   CHECK (bot->GetCurrentNodeIndex () == 0);
 
+  // ...semiclip skips the tower rollback...
+  cv_has_team_semiclip.Set (1);
+  NavigateHook::ChangeNode (*bot, 0);
+  NavigateHook::ChangeNode (*bot, 1);
+  bot->StartTask (TaskId::MoveTo, 50.0f, 1, 0.0f, false);
+  NavigateHook::UpdateNav (*bot);
+  CHECK (bot->GetCurrentNodeIndex () == 1);
+  cv_has_team_semiclip.Set (0);
+
   engine.SetTraceHullHook (nullptr);
   engine.AdvanceTime (0.15f);
   mate->pev->movetype = MOVETYPE_WALK;
@@ -6700,6 +6767,17 @@ TEST_CASE ("unit/navigate_summit") {
   NavigateHook::SetWalk (*bot, ladder_walk);
   bot->ClearTasks ();
   CHECK (NavigateHook::Advance (*bot));
+  CHECK (bot->GetCurrentNodeIndex () == 0);
+
+  // ...semiclip skips the ladder queue pause...
+  cv_has_team_semiclip.Set (1);
+  bot->ClearTasks ();
+  NavigateHook::ChangeNode (*bot, 0);
+  NavigateHook::SetWalk (*bot, ladder_walk);
+  CHECK (NavigateHook::Advance (*bot));
+  CHECK (bot->GetCurrentNodeIndex () == 1);
+  cv_has_team_semiclip.Set (0);
+
   mate->pev->movetype = MOVETYPE_WALK;
   mate->pev->origin = ystl::Vector (5000.0f, 0.0f, 0.0f);
   graph.paths_[1].flags &= ~NodeFlag::Ladder;
