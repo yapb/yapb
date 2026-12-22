@@ -139,45 +139,33 @@ TEST_CASE ("unit/fakeping_calc [modern]") {
   fakeping.Emit (human);
   CHECK (bot->ping_.load () >= 1);
 
-  // scoreboard holders drive targeted and broadcast paths without per-frame resends
+  // scoreboard updates append fake pings only for real clients holding IN_SCORE
   edict_t *human2 = game.CreateFakeClient ("PingHuman2");
   HOST_REQUIRE (!game.IsNullEntity (human2));
   human2->v.flags &= ~FL_FAKECLIENT;
   clients.Update ();
 
   size_t messages = engine.Messages ().size ();
-  human->v.button |= IN_SCORE;
-  fakeping.Broadcast ();
-  CHECK (engine.Messages ().size () > messages);
-
-  messages = engine.Messages ().size ();
-  fakeping.Broadcast ();
+  fakeping.OnScoreboardUpdate (human);
   CHECK (engine.Messages ().size () == messages);
 
-  human->v.button &= ~IN_SCORE;
-  fakeping.Broadcast ();
   messages = engine.Messages ().size ();
   human->v.button |= IN_SCORE;
-  fakeping.Broadcast ();
+  fakeping.OnScoreboardUpdate (human);
   CHECK (engine.Messages ().size () > messages);
 
   messages = engine.Messages ().size ();
+  fakeping.OnScoreboardUpdate (human);
+  CHECK (engine.Messages ().size () > messages);
+
   human2->v.button |= IN_SCORE;
-  fakeping.Broadcast ();
-  CHECK (engine.Messages ().size () > messages);
-
+  human2->v.flags |= FL_FAKECLIENT;
   messages = engine.Messages ().size ();
-  fakeping.Broadcast ();
+  fakeping.OnScoreboardUpdate (human2);
   CHECK (engine.Messages ().size () == messages);
-
-  fakeping.Recalculate ();
-  messages = engine.Messages ().size ();
-  fakeping.Broadcast ();
-  CHECK (engine.Messages ().size () > messages);
 
   human->v.button &= ~IN_SCORE;
   human2->v.button &= ~IN_SCORE;
-  fakeping.Broadcast ();
 
   // timer restart arm the throttle interval exactly
   fakeping.RestartTimer ();

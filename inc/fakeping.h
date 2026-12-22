@@ -60,7 +60,6 @@ private:
   PingBitMsg payload_ {};
   bool payload_dirty_ { true };
   int32_t payload_count_ { -1 };
-  uint32_t sent_holders_ {};
 
 private:
   // rebuilds the shared bot payload
@@ -89,8 +88,8 @@ public:
   // emit pings to a freshly connected human client
   void OnClientPutInServer (edict_t *ent);
 
-  // send pings to scoreboard holders
-  void Broadcast ();
+  // emit fake pings into a scoreboard holder's client packet
+  void OnScoreboardUpdate (edict_t *ent);
 
   // restarts update timers
   void RestartTimer ();

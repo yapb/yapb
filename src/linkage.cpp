@@ -316,6 +316,15 @@ YSTL_EXPORT int GetEntityAPI (gamefuncs_t *table, int interface_version) {
     bot::game.FrameBots ();
   };
 
+  if (bot::game.Is (bot::GameFlags::HasFakePings) && !bot::game.Is (bot::GameFlags::Metamod)) {
+    table->pfnUpdateClientData = [] (const struct edict_s *player, int sendweapons, struct clientdata_s *cd) YSTL_FORCE_STACK_ALIGN {
+      dllapi.pfnUpdateClientData (player, sendweapons, cd);
+
+      // append fake pings to the packet currently being built for a scoreboard holder
+      bot::fakeping.OnScoreboardUpdate (const_cast<edict_t *> (reinterpret_cast<const edict_t *> (player)));
+    };
+  }
+
   // add some bullet spread on games, where w're runnung without metamod, but only if
   // yb_enable_bullet_spread is enabled, since randomizing the seed affects bot accuracy
   if (!bot::game.Is (bot::GameFlags::Metamod) && !bot::game.Is (bot::GameFlags::Legacy)) {
@@ -415,6 +424,14 @@ YSTL_C_LINKAGE int GetEntityApiPost (gamefuncs_t *table, int) {
 
     RETURN_META (MRES_IGNORED);
   };
+
+  if (bot::game.Is (bot::GameFlags::HasFakePings)) {
+    table->pfnUpdateClientData = [] (const struct edict_s *player, int, struct clientdata_s *) YSTL_FORCE_STACK_ALIGN {
+      // append fake pings to the packet currently being built for a scoreboard holder
+      bot::fakeping.OnScoreboardUpdate (const_cast<edict_t *> (reinterpret_cast<const edict_t *> (player)));
+      RETURN_META (MRES_IGNORED);
+    };
+  }
 
   return HLTrue;
 }

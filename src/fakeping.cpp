@@ -199,55 +199,11 @@ void FakePingManager::OnClientPutInServer (edict_t *ent) {
   }
 }
 
-void FakePingManager::Broadcast () {
-  if (!HasFeature () || bots.GetBotCount () == 0) {
-    sent_holders_ = 0;
+void FakePingManager::OnScoreboardUpdate (edict_t *ent) {
+  if (!HasFeature () || game.IsFakeClientEntity (ent) || ((ent->v.oldbuttons | ent->v.button) & IN_SCORE) == 0) {
     return;
   }
-
-  edict_t *holder = nullptr;
-  int holders = 0;
-  uint32_t holder_mask = 0;
-
-  for (const auto &client : clients) {
-    if (!client.IsUsed () || client.IsBot ()) {
-      continue;
-    }
-    if (((client.ent->v.button | client.ent->v.oldbuttons) & IN_SCORE) == 0) {
-      continue;
-    }
-    const int index = game.IndexOfPlayer (client.ent);
-    if (index < 0 || index >= kGameMaxPlayers) {
-      continue;
-    }
-    holder = client.ent;
-    ++holders;
-    holder_mask |= uint32_t { 1 } << index;
-  }
-
-  if (!holders) {
-    sent_holders_ = 0;
-    return;
-  }
-
-  const bool payload_changed = payload_dirty_ || payload_count_ != bots.GetBotCount ();
-
-  if (payload_changed) {
-    BuildPayload ();
-  }
-
-  // ReHLDS keeps unreliable messages queued while a client is choked, so resend only on changes or new holders
-  if (!payload_changed && holder_mask == sent_holders_) {
-    return;
-  }
-  sent_holders_ = holder_mask;
-
-  if (holders == 1) {
-    payload_.Send (holder);
-  }
-  else {
-    payload_.Broadcast ();
-  }
+  Emit (ent);
 }
 
 void FakePingManager::RestartTimer () {
