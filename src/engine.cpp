@@ -2052,8 +2052,11 @@ float LightMeasure::GetLightLevel (const ystl::Vector &point) {
   static const LightProc light_proc = [] () -> LightProc {
     if (game.Is (GameFlags::Spark)) {
       static ConVarRef spark_abi ("spark_abi");
-      if (spark_abi.Exists () && spark_abi.Value () >= 1.0f) {
+      if (spark_abi.Exists () && spark_abi.Value () >= 2.0f) {
         return LightPointProc<msurface_spark_hw_t, mnode_hw_t>;
+      }
+      if (spark_abi.Exists () && spark_abi.Value () >= 1.0f) {
+        return LightPointProc<msurface_spark_hw_v1_t, mnode_hw_t>;
       }
       return LightPointProc<msurface_hw_hl25_t, mnode_hw_t>;
     }
