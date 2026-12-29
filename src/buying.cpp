@@ -620,6 +620,17 @@ void Bot::EnteredBuyZone (BuyState buy_state) {
     return; // creatures can't buy anything
   }
 
+  // a round-start buy ran before the zone was known, resume it now
+  if (buy_pending_ && zones_.buy && buy_state_ < BuyState::Done &&
+      game.Time () < game_state.GetRoundStartTime () + mp_buytime.As<float> () * 60.0f) {
+    buy_pending_ = false;
+    buying_finished_ = false;
+
+    PushMsgQueue (Msg::Buy);
+    next_buy_timer_.start (0.0f);
+    return;
+  }
+
   // if bot is in buy zone, try to buy ammo for this weapon
   if (see_enemy_timer_.greater_than (12.0f) && last_equip_timer_.greater_than (30.0f) && zones_.buy &&
       (game_state.GetRoundStartTime () + rg (10.0f, 20.0f) + mp_buytime.As<float> () < game.Time ()) && !game_state.IsBombPlanted () &&

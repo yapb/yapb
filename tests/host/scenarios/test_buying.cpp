@@ -88,6 +88,11 @@ struct BuyHook {
   static void SetCreature (Bot &bot, bool value) {
     bot.is_creature_ = value;
   }
+  static void RunBuyMessage (Bot &bot) {
+    bot.msg_queue_.clear ();
+    bot.PushMsgQueue (Msg::Buy);
+    bot.CheckMsgQueue ();
+  }
 };
 
 namespace {
@@ -532,6 +537,51 @@ TEST_CASE ("unit/buying_loaded") {
   CHECK (!bot->buying_finished_);
   CHECK (bot->buy_state_ == BuyState::PrimaryWeapon);
   CHECK (BuyHook::QueueLength (*bot) == zone_queue + 1);
+
+  bots.Destroy ();
+}
+
+TEST_CASE ("unit/buying_zone_late") {
+  testhost::FakeEngine engine;
+  testhost::FakeCSApi cs {};
+
+  BootBuy (engine, cs);
+  game_state.RoundStart ();
+
+  bots.Addbot ("BuyZ", Difficulty::Normal, Personality::Normal, Team::Terrorist, Skin::Terror, true);
+  HOST_REQUIRE (testhost::PumpBots (engine, 1));
+
+  Bot *bot = testhost::FindBot ("BuyZ");
+  HOST_REQUIRE (bot != nullptr);
+  bot->money_amount_ = 16000;
+
+  // the first buy runs before the buyzone icon arrived: it parks instead of buying
+  bot->zones_.buy = false;
+  bot->buying_finished_ = false;
+  bot->buy_pending_ = false;
+  bot->buy_state_ = BuyState::PrimaryWeapon;
+  bot->next_buy_timer_.invalidate ();
+  BuyHook::RunBuyMessage (*bot);
+  CHECK (bot->buying_finished_);
+  CHECK (bot->buy_pending_);
+
+  // the icon lands a moment later and the parked buy resumes
+  bot->zones_.buy = true;
+  const size_t queue = BuyHook::QueueLength (*bot);
+  BuyHook::EnterZone (*bot, BuyState::PrimaryWeapon);
+  CHECK (!bot->buying_finished_);
+  CHECK (!bot->buy_pending_);
+  CHECK (bot->buy_state_ == BuyState::PrimaryWeapon);
+  CHECK (BuyHook::QueueLength (*bot) == queue + 1);
+
+  // past the buy time a parked buy stays parked
+  bot->buy_pending_ = true;
+  bot->buying_finished_ = true;
+  bot->money_amount_ = 0; // keeps the mid-round restock out of the way
+  engine.AdvanceTime (mp_buytime.As<float> () * 60.0f + 1.0f);
+  BuyHook::EnterZone (*bot, BuyState::PrimaryWeapon);
+  CHECK (bot->buy_pending_);
+  CHECK (bot->buying_finished_);
 
   bots.Destroy ();
 }

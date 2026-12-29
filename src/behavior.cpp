@@ -482,7 +482,13 @@ void Bot::CheckMsgQueue () {
       return;
     }
 
-    if (!zones_.buy || game.Is (GameFlags::CSDM) || is_creature_) {
+    if (game.Is (GameFlags::CSDM) || is_creature_) {
+      buying_finished_ = true;
+      break;
+    }
+
+    // the buyzone icon lands about half a second after the respawn, so a fast first buy finds the zone flag stale
+    if (!zones_.buy) {
       buy_pending_ = true;
       buying_finished_ = true;
 
