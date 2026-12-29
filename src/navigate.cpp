@@ -1012,8 +1012,9 @@ bool Bot::DetectStuckStatus (const ystl::Vector &dir_normal) {
   const float speed2d = pev->velocity.length2d ();
   stuck_.avg_speed += (speed2d - stuck_.avg_speed) * ystl::min (1.0f, frame_interval_ * 6.0f);
 
-  // an escaped bot sheds the stuck state once it crawls clear of the stuck spot
-  if (IsStuckState () && stuck_.anchor && pev->origin.distance2d (stuck_.origin) > kStuckUnstuckDistance) {
+  // an escaped bot sheds the stuck state once it crawls clear of the stuck spot or runs toward its goal again
+  if (IsStuckState () && stuck_.anchor &&
+      (pev->origin.distance2d (stuck_.origin) > kStuckUnstuckDistance || IsMakingProgress (dir_normal))) {
     stuck_.latch.invalidate ();
     stuck_.anchor = false;
     stuck_.accumulated = 0.0f;
@@ -1061,6 +1062,29 @@ bool Bot::DetectStuckStatus (const ystl::Vector &dir_normal) {
   return false;
 }
 
+bool Bot::IsMakingProgress (const ystl::Vector &dir_normal) const {
+  // sideways escape speed does not count, only travel toward the destination
+  return (pev->velocity.get2d () | dir_normal) >= kStuckProgressSpeed && stuck_.avg_speed >= kStuckSpeedThreshold;
+}
+
+bool Bot::UpdateLandingGrace () {
+  // air control caps horizontal speed, so a jump that clears an obstacle would read as stuck
+  if (!IsOnFloor () && !IsOnLadder () && !IsInWater ()) {
+    stuck_.airborne = true;
+    stuck_.accumulated = 0.0f;
+    return true;
+  }
+
+  // just landed: ground speed needs a moment to rebuild before it means anything
+  if (stuck_.airborne) {
+    stuck_.airborne = false;
+    stuck_.accumulated = 0.0f;
+    stuck_.avg_speed = ystl::max (stuck_.avg_speed, kStuckSpeedThreshold);
+    stuck_.land_grace.start (kStuckLandGrace);
+  }
+  return !stuck_.land_grace.elapsed ();
+}
+
 void Bot::ComputeCollisionWeights (const ystl::Vector &dir_normal, CollisionWeights &weights) {
   // compute weights for each collision response option
 
@@ -1102,7 +1126,10 @@ void Bot::ComputeCollisionWeights (const ystl::Vector &dir_normal, CollisionWeig
   if (has_flag (bits, CollisionProbe::Jump)) {
     auto &jump_weight = weights[CollisionState::Jump].weight;
 
-    if (CanJumpUp (dir_normal)) {
+    const bool can_jump_up = CanJumpUp (dir_normal);
+    bool low_obstacle = false;
+
+    if (can_jump_up) {
       jump_weight += 8;
     }
 
@@ -1158,10 +1185,17 @@ void Bot::ComputeCollisionWeights (const ystl::Vector &dir_normal, CollisionWeig
       if (tr.fraction >= 1.0f) {
         jump_weight += 6;
       }
+
+      // waist blocked but clear at jump height: a lip right ahead
+      low_obstacle = can_jump_up;
     }
 
-    // penalty: jumping is often unnecessary when strafing would work
-    if (is_similar_height ()) {
+    // strafing only slides along a lip, jumping over it is the way through
+    if (low_obstacle) {
+      jump_weight += 35;
+    }
+    else if (is_similar_height ()) {
+      // penalty: jumping is often unnecessary when strafing would work
       jump_weight -= 12;
     }
   }
@@ -1327,6 +1361,12 @@ void Bot::CheckTerrain (const ystl::Vector &dir_normal) {
     return;
   }
 
+  // in the air and right after landing the probes hold, so a working jump is not judged as a failed one
+  if (UpdateLandingGrace ()) {
+    first_collide_timer_.invalidate ();
+    return;
+  }
+
   // in a crowded choke player avoidance owns movement, terrain probing only shakes the bot
   if (avoid_.in_narrow) {
     first_collide_timer_.invalidate ();
@@ -1374,8 +1414,8 @@ void Bot::CheckTerrain (const ystl::Vector &dir_normal) {
     // free again, avoidance may hold movement once more
     avoid_.stalled = false;
 
-    // not stuck - maintain collision memory or reset
-    if (probe_timer_.remaining_time () < -kProbeTestTime) {
+    // not stuck - maintain collision memory, or drop it once the bot runs toward its goal again
+    if (probe_timer_.remaining_time () < -kProbeTestTime || IsMakingProgress (dir_normal)) {
       ResetCollision ();
     }
     else {
@@ -1455,7 +1495,11 @@ void Bot::CheckTerrain (const ystl::Vector &dir_normal) {
   // execute probing states
   if (collision_state_ == CollisionState::Probing) {
     if (probe_timer_.elapsed ()) {
-      coll_state_index_++;
+      // skip the slots emptied by the strafe dedup, probing them only stalls the bot
+      do {
+        ++coll_state_index_;
+      } while (coll_state_index_ < kNumCollisionResponses && collide_moves_[coll_state_index_] == CollisionState::Undecided);
+
       if (coll_state_index_ < kNumCollisionResponses) {
         probe_timer_.start (kProbeTestTime);
       }

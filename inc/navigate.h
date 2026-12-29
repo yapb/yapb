@@ -196,6 +196,8 @@ struct StuckState {
   ystl::Vector origin {}; // origin where the stuck state latched
   bool anchor {}; // origin is valid
   bool side {}; // alternate direction for the stuck pushback
+  bool airborne {}; // left the ground, air speed cap makes stuck checks meaningless
+  ystl::CountdownTimer land_grace {}; // after landing, speed rebuilds before stuck checks resume
   ystl::CountdownTimer idle_repath {}; // force a repath after standing still for a while
 };
 
