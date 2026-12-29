@@ -66,7 +66,12 @@ foreach(_name IN LISTS _names)
 
     # mirror the staged game dll, the prod loader resolves it relative to CWD
     file(REMOVE "${_workdir}/cstrike/dlls/${TEST_CSSUFFIX}")
-    file(CREATE_LINK "${_basedir}/cstrike/dlls/${TEST_CSSUFFIX}" "${_workdir}/cstrike/dlls/${TEST_CSSUFFIX}" RESULT _link_result SYMBOLIC COPY_ON_ERROR)
+    file(CREATE_LINK "${_basedir}/cstrike/dlls/${TEST_CSSUFFIX}" "${_workdir}/cstrike/dlls/${TEST_CSSUFFIX}" RESULT _link_result SYMBOLIC)
+
+    # windows without symlink rights: a hard link still maps onto the module the host loaded, a copy loads a second instance
+    if(NOT _link_result EQUAL 0)
+        file(CREATE_LINK "${_basedir}/cstrike/dlls/${TEST_CSSUFFIX}" "${_workdir}/cstrike/dlls/${TEST_CSSUFFIX}" RESULT _link_result COPY_ON_ERROR)
+    endif()
 
     if(NOT _link_result EQUAL 0)
         message(WARNING "DiscoverTests.cmake: cannot mirror game dll for '${_name}' (${_link_result})")
