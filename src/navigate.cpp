@@ -1064,7 +1064,19 @@ bool Bot::DetectStuckStatus (const ystl::Vector &dir_normal) {
 
 bool Bot::IsMakingProgress (const ystl::Vector &dir_normal) const {
   // sideways escape speed does not count, only travel toward the destination
-  return (pev->velocity.get2d () | dir_normal) >= kStuckProgressSpeed && stuck_.avg_speed >= kStuckSpeedThreshold;
+  if ((pev->velocity.get2d () | dir_normal) < kStuckProgressSpeed || stuck_.avg_speed < kStuckSpeedThreshold) {
+    return false;
+  }
+
+  // a strafe around a corner keeps its memory until the way ahead is open
+  return IsWayAheadClear (dir_normal);
+}
+
+bool Bot::IsWayAheadClear (const ystl::Vector &dir_normal) const {
+  Trace::Result tr {};
+  trace.Hull (pev->origin, pev->origin + dir_normal * kStuckProgressClearance, TraceIgnore::Monsters, IsDucking () ? head_hull : human_hull, Ent (), &tr);
+
+  return tr.fraction >= 1.0f;
 }
 
 bool Bot::UpdateLandingGrace () {
@@ -1113,7 +1125,11 @@ void Bot::ComputeCollisionWeights (const ystl::Vector &dir_normal, CollisionWeig
   };
 
   // refresh strafe direction periodically for human-like movement
-  if (avoid_.strafe_change_timer.elapsed ()) {
+  // re-stuck next to the last strafe escape: keep its side, a re-roll shuffles the bot back and forth
+  if (!stuck_.strafe_keep.elapsed () && pev->origin.distance2d (stuck_.strafe_origin) < kStrafeKeepRadius) {
+    terrain_strafe_dir_ = stuck_.strafe_side;
+  }
+  else if (avoid_.strafe_change_timer.elapsed ()) {
 
     // randomly choose new strafe direction and time until next change
     terrain_strafe_dir_ = rg.chance (50) ? 1.0f : -1.0f;
@@ -1337,11 +1353,12 @@ void Bot::ExecuteCollisionResponse () {
     break;
 
   case CollisionState::StrafeLeft:
-    strafe_speed_ = -pev->maxspeed;
-    break;
-
   case CollisionState::StrafeRight:
-    strafe_speed_ = pev->maxspeed;
+    stuck_.strafe_side = collide_moves_[coll_state_index_] == CollisionState::StrafeRight ? 1.0f : -1.0f;
+    stuck_.strafe_origin = pev->origin;
+    stuck_.strafe_keep.start (kStrafeKeepTime);
+
+    strafe_speed_ = stuck_.strafe_side * pev->maxspeed;
     break;
 
   default:
@@ -1414,13 +1431,17 @@ void Bot::CheckTerrain (const ystl::Vector &dir_normal) {
     // free again, avoidance may hold movement once more
     avoid_.stalled = false;
 
+    const auto state = collide_moves_[coll_state_index_];
+    const bool strafing = state == CollisionState::StrafeLeft || state == CollisionState::StrafeRight;
+
+    // a strafe that cleared the bot only partly keeps going while the way ahead stays blocked
+    const float hold_time = strafing && !IsWayAheadClear (dir_normal) ? kStrafeHoldMax : kProbeTestTime;
+
     // not stuck - maintain collision memory, or drop it once the bot runs toward its goal again
-    if (probe_timer_.remaining_time () < -kProbeTestTime || IsMakingProgress (dir_normal)) {
+    if (probe_timer_.remaining_time () < -hold_time || IsMakingProgress (dir_normal)) {
       ResetCollision ();
     }
     else {
-      const auto state = collide_moves_[coll_state_index_];
-
       if (state == CollisionState::Duck && (IsOnFloor () || IsInWater ())) {
         buttons_.PressDuck ();
       }
@@ -4006,6 +4027,9 @@ bool Bot::CanJumpUp (const ystl::Vector &normal) {
   constexpr float kDuckJumpHeight = -36.0f + 63.0f; // 27.0f - waist height + duck jump
   constexpr float kSideOffset = 16.0f;
 
+  // side probes go across the movement direction, not along world x
+  const ystl::Vector side = ystl::Vector (normal.y, -normal.x, 0.0f) * kSideOffset;
+
   // check center position at normal jump height
   if (!check_jump_clearance (ystl::Vector (0.0f, 0.0f, kNormalJumpHeight), normal, kJumpForwardDist, kJumpUpDist)) {
     // try duck jump height as fallback
@@ -4015,17 +4039,17 @@ bool Bot::CanJumpUp (const ystl::Vector &normal) {
   }
 
   // check right side at normal jump height
-  if (!check_jump_clearance (ystl::Vector (kSideOffset, 0.0f, kNormalJumpHeight), normal, kJumpForwardDist, kJumpUpDist)) {
+  if (!check_jump_clearance (side + ystl::Vector (0.0f, 0.0f, kNormalJumpHeight), normal, kJumpForwardDist, kJumpUpDist)) {
     // try duck jump height as fallback
-    if (!check_jump_clearance (ystl::Vector (kSideOffset, 0.0f, kDuckJumpHeight), normal, kJumpForwardDist, kJumpUpDist)) {
+    if (!check_jump_clearance (side + ystl::Vector (0.0f, 0.0f, kDuckJumpHeight), normal, kJumpForwardDist, kJumpUpDist)) {
       return false;
     }
   }
 
   // check left side at normal jump height
-  if (!check_jump_clearance (ystl::Vector (-kSideOffset, 0.0f, kNormalJumpHeight), normal, kJumpForwardDist, kJumpUpDist)) {
+  if (!check_jump_clearance (ystl::Vector (0.0f, 0.0f, kNormalJumpHeight) - side, normal, kJumpForwardDist, kJumpUpDist)) {
     // try duck jump height as fallback
-    if (!check_jump_clearance (ystl::Vector (-kSideOffset, 0.0f, kDuckJumpHeight), normal, kJumpForwardDist, kJumpUpDist)) {
+    if (!check_jump_clearance (ystl::Vector (0.0f, 0.0f, kDuckJumpHeight) - side, normal, kJumpForwardDist, kJumpUpDist)) {
       return false;
     }
   }
@@ -4051,18 +4075,21 @@ bool Bot::CanDuckUnder (const ystl::Vector &normal) {
   constexpr float kDuckForwardDist = 32.0f;
   constexpr float kSideOffset = 16.0f;
 
+  // side probes go across the movement direction, not along world x
+  const ystl::Vector side = ystl::Vector (normal.y, -normal.x, 0.0f) * kSideOffset;
+
   // check center position
   if (!check_duck_clearance (ystl::Vector (0.0f, 0.0f, 0.0f), normal, kDuckForwardDist)) {
     return false;
   }
 
   // check right side
-  if (!check_duck_clearance (ystl::Vector (kSideOffset, 0.0f, 0.0f), normal, kDuckForwardDist)) {
+  if (!check_duck_clearance (side, normal, kDuckForwardDist)) {
     return false;
   }
 
   // check left side
-  return check_duck_clearance (ystl::Vector (-kSideOffset, 0.0f, 0.0f), normal, kDuckForwardDist);
+  return check_duck_clearance (-side, normal, kDuckForwardDist);
 }
 
 bool Bot::IsBlockedLeft () {

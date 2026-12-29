@@ -198,6 +198,9 @@ struct StuckState {
   bool side {}; // alternate direction for the stuck pushback
   bool airborne {}; // left the ground, air speed cap makes stuck checks meaningless
   ystl::CountdownTimer land_grace {}; // after landing, speed rebuilds before stuck checks resume
+  float strafe_side {}; // side of the last strafe escape (+1 right, -1 left)
+  ystl::Vector strafe_origin {}; // where the last strafe escape started
+  ystl::CountdownTimer strafe_keep {}; // re-stuck near strafe_origin within this window keeps the side
   ystl::CountdownTimer idle_repath {}; // force a repath after standing still for a while
 };
 

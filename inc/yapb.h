@@ -569,6 +569,7 @@ private:
   // detect if bot is stuck and needs unstuck
   bool DetectStuckStatus (const ystl::Vector &dir_normal);
   bool IsMakingProgress (const ystl::Vector &dir_normal) const;
+  bool IsWayAheadClear (const ystl::Vector &dir_normal) const;
   bool UpdateLandingGrace ();
 
   // compute collision weights for response
