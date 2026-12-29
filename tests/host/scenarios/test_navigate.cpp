@@ -308,6 +308,45 @@ struct NavigateHook {
   static void SetCollMove (Bot &bot, int index, CollisionState state) {
     bot.collide_moves_[index] = state;
   }
+  static void StartProbing (Bot &bot) {
+    bot.collision_state_ = CollisionState::Probing;
+    bot.probe_timer_.start (0.0f);
+  }
+  static bool MakingProgress (Bot &bot, const ystl::Vector &normal) {
+    return bot.IsMakingProgress (normal);
+  }
+  static bool WayAheadClear (Bot &bot, const ystl::Vector &normal) {
+    return bot.IsWayAheadClear (normal);
+  }
+  static bool LandingGrace (Bot &bot) {
+    return bot.UpdateLandingGrace ();
+  }
+  static bool Airborne (Bot &bot) {
+    return bot.stuck_.airborne;
+  }
+  static void SetAvgSpeed (Bot &bot, float value) {
+    bot.stuck_.avg_speed = value;
+  }
+  static float AvgSpeed (Bot &bot) {
+    return bot.stuck_.avg_speed;
+  }
+  static float StuckAccum (Bot &bot) {
+    return bot.stuck_.accumulated;
+  }
+  static float StrafeSide (Bot &bot) {
+    return bot.stuck_.strafe_side;
+  }
+  static bool StrafeKept (Bot &bot) {
+    return !bot.stuck_.strafe_keep.elapsed ();
+  }
+  static void KeepStrafe (Bot &bot, float side, const ystl::Vector &origin) {
+    bot.stuck_.strafe_side = side;
+    bot.stuck_.strafe_origin = origin;
+    bot.stuck_.strafe_keep.start (kStrafeKeepTime);
+  }
+  static float TerrainStrafe (Bot &bot) {
+    return bot.terrain_strafe_dir_;
+  }
   static void ExecuteColl (Bot &bot) {
     bot.ExecuteCollisionResponse ();
   }
@@ -1550,7 +1589,7 @@ TEST_CASE ("unit/navigate_move") {
   CHECK (weights[CollisionState::StrafeRight].weight == 40);
   CHECK (weights[CollisionState::Duck].weight == 2);
 
-  // wall ahead adds the jump-over bonus on top
+  // a jumpable lip ahead makes jump outrank the strafes
   engine.AdvanceTime (0.2f);
   engine.SetTraceLineHook ([&] (const float *v1, const float *v2, int no_monsters, edict_t *skip, TraceResult *out) {
     (void)no_monsters;
@@ -1565,7 +1604,7 @@ TEST_CASE ("unit/navigate_move") {
   });
   Bot::CollisionWeights walled {};
   NavigateHook::CollisionWeights (*bot, forward, walled);
-  CHECK (walled[CollisionState::Jump].weight == 7); // +6 jump-over bonus
+  CHECK (walled[CollisionState::Jump].weight == 54); // +6 jump-over, +35 lip ahead, no similar-height penalty
   engine.SetTraceLineHook (nullptr);
   engine.AdvanceTime (0.2f);
 
@@ -6931,7 +6970,7 @@ TEST_CASE ("unit/navigate_summit") {
     (void)skip;
     testhost::FakeEngine::TraceNoHit (v1, v2, no_monsters, skip, out);
 
-    if (v2[2] == v1[2] && v1[0] != 0.0f && v1[2] < 20.0f) {
+    if (v2[2] == v1[2] && v1[1] != 0.0f && v1[2] < 20.0f) {
       out->flFraction = 0.5f;
       out->vecEndPos.x = v1[0] + (v2[0] - v1[0]) * 0.5f;
       out->vecEndPos.y = v1[1] + (v2[1] - v1[1]) * 0.5f;
@@ -6948,7 +6987,7 @@ TEST_CASE ("unit/navigate_summit") {
     (void)skip;
     testhost::FakeEngine::TraceNoHit (v1, v2, no_monsters, skip, out);
 
-    if (v2[2] == v1[2] && v1[0] != 0.0f) {
+    if (v2[2] == v1[2] && v1[1] != 0.0f) {
       out->flFraction = 0.5f;
       out->vecEndPos.x = v1[0] + (v2[0] - v1[0]) * 0.5f;
       out->vecEndPos.y = v1[1] + (v2[1] - v1[1]) * 0.5f;
@@ -6966,7 +7005,7 @@ TEST_CASE ("unit/navigate_summit") {
     (void)skip;
     testhost::FakeEngine::TraceNoHit (v1, v2, no_monsters, skip, out);
 
-    if (v2[2] == v1[2] && v1[0] < 0.0f) {
+    if (v2[2] == v1[2] && v1[1] > 0.0f) {
       out->flFraction = 0.5f;
       out->vecEndPos.x = v1[0] + (v2[0] - v1[0]) * 0.5f;
       out->vecEndPos.y = v1[1] + (v2[1] - v1[1]) * 0.5f;
@@ -7334,6 +7373,144 @@ TEST_CASE ("unit/navigate_relay") {
   CHECK (NavigateHook::DesiredVelocity (*bot).x == 180.0f);
 
   mode_walls.Reset ();
+  table.pfnServerDeactivate ();
+  testhost::CloseFakeCs (cs);
+}
+
+TEST_CASE ("unit/navigate_stuck_escape") {
+  testhost::FakeEngine engine;
+  engine.Initialise (YAPB_TEST_GAMEDIR "/cstrike");
+
+  testhost::FakeCSApi cs {};
+  HOST_REQUIRE (testhost::ResolveFakeCs (YAPB_TEST_CSDLL, cs));
+  cs.reset ();
+
+  GiveFnptrsToDll (&engine.Funcs (), &engine.Globals ());
+  HOST_REQUIRE (cs.entered () != 0);
+
+  gamefuncs_t table {};
+  HOST_REQUIRE (GetEntityAPI (&table, 140) != 0);
+
+  game.Precache ();
+  table.pfnServerActivate (engine.EdictList (), engine.EdictCount (), 16);
+
+  BuildNavGraph ();
+  planner.Init ();
+
+  auto bot = CreateNavBot ("EscapeBot", ystl::Vector (0.0f, 0.0f, 0.0f));
+  HOST_REQUIRE (bot.get () != nullptr);
+  bot->pev->flags |= FL_ONGROUND;
+
+  const ystl::Vector forward (1.0f, 0.0f, 0.0f);
+
+  // hull blocked straight ahead only
+  auto block_ahead = [&] () {
+    engine.SetTraceHullHook ([] (const float *v1, const float *v2, int no_monsters, edict_t *skip, TraceResult *out) {
+      testhost::FakeEngine::TraceNoHit (v1, v2, no_monsters, skip, out);
+
+      if (v2[0] > v1[0]) {
+        out->flFraction = 0.25f;
+      }
+    });
+  };
+
+  // way ahead: open ground is clear, a hull hit ahead is not
+  CHECK (NavigateHook::WayAheadClear (*bot, forward));
+  block_ahead ();
+  engine.AdvanceTime (0.2f);
+  CHECK (!NavigateHook::WayAheadClear (*bot, forward));
+  engine.SetTraceHullHook (nullptr);
+  engine.AdvanceTime (0.2f);
+
+  // progress counts travel toward the goal only, at speed, with the way open
+  bot->pev->velocity = ystl::Vector (150.0f, 0.0f, 0.0f);
+  NavigateHook::SetAvgSpeed (*bot, 80.0f);
+  CHECK (NavigateHook::MakingProgress (*bot, forward));
+
+  bot->pev->velocity = ystl::Vector (0.0f, 150.0f, 0.0f);
+  CHECK (!NavigateHook::MakingProgress (*bot, forward)); // sideways escape
+
+  bot->pev->velocity = ystl::Vector (150.0f, 0.0f, 0.0f);
+  NavigateHook::SetAvgSpeed (*bot, 30.0f);
+  CHECK (!NavigateHook::MakingProgress (*bot, forward)); // rolling speed still a crawl
+
+  NavigateHook::SetAvgSpeed (*bot, 80.0f);
+  block_ahead ();
+  engine.AdvanceTime (0.2f);
+  CHECK (!NavigateHook::MakingProgress (*bot, forward)); // strafing past a corner
+  engine.SetTraceHullHook (nullptr);
+  engine.AdvanceTime (0.2f);
+  bot->pev->velocity.clear ();
+
+  // landing grace: no checks in the air, a short pause after touching down
+  CHECK (!NavigateHook::LandingGrace (*bot));
+
+  bot->pev->flags &= ~FL_ONGROUND;
+  NavigateHook::SetStuckAccum (*bot, 0.5f);
+  CHECK (NavigateHook::LandingGrace (*bot));
+  CHECK (NavigateHook::Airborne (*bot));
+  CHECK (NavigateHook::StuckAccum (*bot) == 0.0f);
+
+  bot->pev->flags |= FL_ONGROUND;
+  NavigateHook::SetAvgSpeed (*bot, 20.0f);
+  CHECK (NavigateHook::LandingGrace (*bot));
+  CHECK (!NavigateHook::Airborne (*bot));
+  CHECK (NavigateHook::AvgSpeed (*bot) == kStuckSpeedThreshold); // air crawl does not read as stuck
+
+  engine.AdvanceTime (kStuckLandGrace + 0.1f);
+  CHECK (!NavigateHook::LandingGrace (*bot));
+
+  // a strafe escape remembers its side
+  NavigateHook::ResetColl (*bot);
+  NavigateHook::SetCollMove (*bot, 0, CollisionState::StrafeRight);
+  NavigateHook::SetCollIndex (*bot, 0);
+  NavigateHook::ExecuteColl (*bot);
+  CHECK (NavigateHook::StrafeSpeed (*bot) == bot->pev->maxspeed);
+  CHECK (NavigateHook::StrafeSide (*bot) == 1.0f);
+  CHECK (NavigateHook::StrafeKept (*bot));
+
+  NavigateHook::SetCollMove (*bot, 0, CollisionState::StrafeLeft);
+  NavigateHook::ExecuteColl (*bot);
+  CHECK (NavigateHook::StrafeSpeed (*bot) == -bot->pev->maxspeed);
+  CHECK (NavigateHook::StrafeSide (*bot) == -1.0f);
+
+  // re-stuck near the last escape keeps its side instead of the random roll
+  NavigateHook::SetDestOrigin (*bot, ystl::Vector (100.0f, 0.0f, 0.0f));
+  NavigateHook::SetMoveAngles (*bot, ystl::Vector (0.0f, 0.0f, 0.0f));
+  NavigateHook::SetTerrainStrafe (*bot, 1.0f, 100.0f);
+  NavigateHook::KeepStrafe (*bot, 1.0f, ystl::Vector (500.0f, 0.0f, 0.0f));
+
+  Bot::CollisionWeights rolled {};
+  NavigateHook::CollisionWeights (*bot, forward, rolled);
+
+  NavigateHook::KeepStrafe (*bot, -1.0f, bot->pev->origin);
+
+  Bot::CollisionWeights weights {};
+  NavigateHook::CollisionWeights (*bot, forward, weights);
+  CHECK (NavigateHook::TerrainStrafe (*bot) == -1.0f);
+  CHECK (weights[CollisionState::StrafeLeft].weight == rolled[CollisionState::StrafeLeft].weight + 20); // bias moves to the kept side
+
+  // far from the last escape the timed roll stays in charge
+  NavigateHook::SetTerrainStrafe (*bot, 1.0f, 100.0f);
+  NavigateHook::KeepStrafe (*bot, -1.0f, ystl::Vector (500.0f, 0.0f, 0.0f));
+  NavigateHook::CollisionWeights (*bot, forward, weights);
+  CHECK (NavigateHook::TerrainStrafe (*bot) == 1.0f);
+
+  // probing skips the slot the strafe dedup emptied
+  NavigateHook::ResetColl (*bot);
+  NavigateHook::SetCollMove (*bot, 0, CollisionState::StrafeLeft);
+  NavigateHook::SetCollMove (*bot, 1, CollisionState::Undecided);
+  NavigateHook::SetCollMove (*bot, 2, CollisionState::Jump);
+  NavigateHook::SetCollMove (*bot, 3, CollisionState::Duck);
+  NavigateHook::StartProbing (*bot);
+  engine.AdvanceTime (0.1f);
+  NavigateHook::SetMoveSpeed (*bot, bot->pev->maxspeed);
+  NavigateHook::SetPrevSpeed (*bot, bot->pev->maxspeed);
+  NavigateHook::SetMovedDistance (*bot, 0.0f);
+  NavigateHook::CheckTerr (*bot, forward);
+  CHECK (NavigateHook::CollState (*bot) == CollisionState::Probing);
+  CHECK (NavigateHook::CollIndex (*bot) == 2);
+
   table.pfnServerDeactivate ();
   testhost::CloseFakeCs (cs);
 }
