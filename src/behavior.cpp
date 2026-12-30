@@ -1115,7 +1115,9 @@ void Bot::SetConditions () {
 
   // did bot just kill an enemy?
   if (!game.IsNullEntity (last_victim_)) {
-    if (game.GetPlayerTeam (last_victim_) != team_) {
+    const bool is_team_kill = game.GetPlayerTeam (last_victim_) == team_;
+
+    if (!is_team_kill) {
       // add some aggression because we just killed somebody
       emotion_.aggression += 0.1f;
 
@@ -1123,6 +1125,7 @@ void Bot::SetConditions () {
         emotion_.aggression = 1.0f;
       }
     }
+    HandleChatterOnPlayerKill (is_team_kill);
     last_victim_ = nullptr;
   }
 

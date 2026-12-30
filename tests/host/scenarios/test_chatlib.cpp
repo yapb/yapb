@@ -46,6 +46,26 @@ struct ChatHook {
   static ystl::RWrand &Rng (Bot &bot) {
     return bot.rg;
   }
+  static void Conditions (Bot &bot) {
+    bot.SetConditions ();
+  }
+  static void Victim (Bot &bot, edict_t *ent) {
+    bot.SetLastVictim (ent);
+  }
+  static void SetNumFriends (Bot &bot, int value) {
+    bot.num_friends_left_ = value;
+  }
+  static RadioChat RadioSelect (Bot &bot) {
+    return bot.radio_select_;
+  }
+  static size_t Count (Bot &bot, Msg message) {
+    size_t count = 0;
+
+    for (const auto &queued : bot.msg_queue_) {
+      count += queued == message ? 1 : 0;
+    }
+    return count;
+  }
 };
 
 struct ChatProbe {
@@ -744,4 +764,93 @@ TEST_CASE ("unit/chatlib_banks") {
   bots.Destroy ();
 }
 
+TEST_CASE ("unit/chat_kill_events") {
+  testhost::FakeEngine engine;
+  testhost::FakeCSApi cs {};
+
+  BootChat (engine, cs);
+  cv_language.Set ("en");
+
+  // kill and team-kill banks, one fixed line each
+  const ystl::String chat_file =
+    ystl::strings.join_path (bstor.GetRunningPathVfs (), folders.config, folders.lang, ystl::String ("en_chat.cfg"));
+  ystl::File::make_path (ystl::String (chat_file.substr (0, chat_file.find_last_of (kPathSeparator))).chars ());
+
+  const ystl::String chat_text = "raw Killed {\n  kill one\n}\nraw TeamKill {\n  sorry one\n}\n";
+  {
+    ystl::File file (chat_file, "wb");
+    HOST_REQUIRE (!!file);
+    file.write (chat_text.chars (), chat_text.size (), 1);
+    file.close ();
+  }
+  conf.LoadChatConfig ();
+  cv_chat.Set (1);
+  cv_language.Set ("xx"); // typo dice off, the loaded banks stay
+  cv_radio_mode.Set (1);
+  HOST_REQUIRE (conf.HasChatBank (Chat::Kill));
+  HOST_REQUIRE (conf.HasChatBank (Chat::TeamKill));
+
+  bots.Addbot ("KillB", Difficulty::Normal, Personality::Normal, Team::Terrorist, Skin::Terror, true);
+  HOST_REQUIRE (testhost::PumpBots (engine, 1));
+
+  Bot *bot = testhost::FindBot ("KillB");
+  HOST_REQUIRE (bot != nullptr);
+  bot->team_ = Team::Terrorist;
+  bot->is_alive_ = true;
+
+  edict_t *foe = game.CreateFakeClient ("KillFoe");
+  edict_t *mate = game.CreateFakeClient ("KillMate");
+  HOST_REQUIRE (!game.IsNullEntity (foe) && !game.IsNullEntity (mate));
+
+  for (auto victim : { foe, mate }) {
+    victim->v.flags &= ~FL_FAKECLIENT;
+    victim->v.health = 0.0f;
+    victim->v.deadflag = DEAD_DEAD;
+  }
+  clients.Update ();
+  clients[bot->Ent ()].team = Team::Terrorist;
+  clients[foe].team = Team::CT;
+  clients[mate].team = Team::Terrorist;
+
+  // a clean kill queues the kill chat and the enemy-down radio once...
+  ChatHook::DrainQueue (*bot);
+  ChatHook::Rng (*bot).force_chance (true);
+  ChatHook::SetNumFriends (*bot, 1);
+  ChatHook::Victim (*bot, foe);
+  ChatHook::Conditions (*bot);
+  CHECK (ChatHook::Count (*bot, Msg::Say) == 1);
+  CHECK (ChatHook::ChatBuffer (*bot) == "kill one");
+  CHECK (ChatHook::Count (*bot, Msg::Radio) == 1);
+  CHECK (ChatHook::RadioSelect (*bot) == RadioChat::EnemyDown);
+
+  // ...and later frames with no new victim stay quiet
+  ChatHook::SetNumFriends (*bot, 1);
+  ChatHook::Conditions (*bot);
+  ChatHook::SetNumFriends (*bot, 1);
+  ChatHook::Conditions (*bot);
+  CHECK (ChatHook::Count (*bot, Msg::Say) == 1);
+  CHECK (ChatHook::Count (*bot, Msg::Radio) == 1);
+
+  // a team kill apologizes to the team and radios friendly fire
+  ChatHook::DrainQueue (*bot);
+  ChatHook::SetNumFriends (*bot, 1);
+  ChatHook::Victim (*bot, mate);
+  ChatHook::Conditions (*bot);
+  CHECK (ChatHook::Count (*bot, Msg::SayTeam) == 1);
+  CHECK (ChatHook::ChatBuffer (*bot) == "sorry one");
+  CHECK (ChatHook::Count (*bot, Msg::Say) == 0);
+  CHECK (ChatHook::Count (*bot, Msg::Radio) == 1);
+  CHECK (ChatHook::RadioSelect (*bot) == RadioChat::FriendlyFire);
+
+  ChatHook::SetNumFriends (*bot, 1);
+  ChatHook::Conditions (*bot);
+  CHECK (ChatHook::Count (*bot, Msg::SayTeam) == 1);
+  CHECK (ChatHook::Count (*bot, Msg::Radio) == 1);
+
+  ChatHook::Rng (*bot).clear_forced ();
+  cv_language.Set ("xx");
+  ystl::plat.remove_file (chat_file.chars ());
+
+  bots.Destroy ();
+}
 } // namespace bot
