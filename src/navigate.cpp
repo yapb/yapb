@@ -1079,6 +1079,99 @@ bool Bot::IsWayAheadClear (const ystl::Vector &dir_normal) const {
   return tr.fraction >= 1.0f;
 }
 
+bool Bot::EscapeFailedLink () {
+  const int from = previous_nodes_[0];
+  const int to = current_node_index_;
+
+  // players and ladders have escapes of their own
+  if (!game.IsNullEntity (avoid_.hindrance) || !graph.Exists (from) || !graph.Exists (to) || from == to || IsOnLadder () ||
+      has_flag (path_flags_, NodeFlag::Ladder)) {
+    return false;
+  }
+  const bool repeated = stuck_.failed_from == from && stuck_.failed_to == to && !stuck_.failed_keep.elapsed ();
+
+  stuck_.failed_from = from;
+  stuck_.failed_to = to;
+  stuck_.failed_keep.start (kFailedLinkMemory);
+
+  // first failure: a side node into the target often fits where the direct link clips the geometry
+  if (!repeated && DetourAroundLink (from, to)) {
+    return true;
+  }
+
+  // the same link failed again: no bot fits it, drop it for the round and route around
+  int goal = path_walk_.Empty () ? kInvalidNodeIndex : path_walk_.Last ();
+
+  if (!graph.Exists (goal) || goal == to) {
+    goal = graph.Exists (chosen_goal_index_) ? chosen_goal_index_ : Task ()->data;
+  }
+  blocked_links.Add (from, to);
+
+  if (!graph.Exists (goal) || goal == from) {
+    return false;
+  }
+  path_enqueue_timer_.invalidate ();
+  FindPath (from, goal, path_type_);
+
+  return true;
+}
+
+bool Bot::DetourAroundLink (int from, int to) {
+  int best = kInvalidNodeIndex;
+  float best_distance_sq = ystl::sqrf (kDetourRadius);
+
+  Trace::Result tr {};
+
+  for (const auto &link : graph[to].links) {
+    const int side = link.index;
+
+    if (!graph.Exists (side) || side == from || side == to || has_flag (graph[side].flags, NodeFlag::Ladder | NodeFlag::Crouch) ||
+        blocked_links.IsBlocked (side, to)) {
+      continue;
+    }
+
+    // the detour walks side -> to, so that link must exist and must not be a jump
+    bool walkable = false;
+
+    for (const auto &back : graph[side].links) {
+      if (back.index == to) {
+        walkable = !has_flag (back.flags, PathFlag::Jump);
+        break;
+      }
+    }
+    const float distance_sq = pev->origin.distance_sq (graph[side].origin);
+
+    if (!walkable || distance_sq >= best_distance_sq) {
+      continue;
+    }
+
+    // both legs must fit the standing hull
+    trace.Hull (pev->origin, graph[side].origin, TraceIgnore::Monsters, human_hull, Ent (), &tr);
+
+    if (tr.fraction < 1.0f || tr.start_solid) {
+      continue;
+    }
+    trace.Hull (graph[side].origin, graph[to].origin, TraceIgnore::Monsters, human_hull, Ent (), &tr);
+
+    if (tr.fraction < 1.0f || tr.start_solid) {
+      continue;
+    }
+    best = side;
+    best_distance_sq = distance_sq;
+  }
+
+  if (!graph.Exists (best) || !path_walk_.Prepend (best)) {
+    return false;
+  }
+  ChangeNodeIndex (best);
+  SetPathOrigin ();
+
+  current_travel_flags_ = PathFlag::None;
+  nav_timer_.start ();
+
+  return true;
+}
+
 bool Bot::UpdateLandingGrace () {
   // air control caps horizontal speed, so a jump that clears an obstacle would read as stuck
   if (!IsOnFloor () && !IsOnLadder () && !IsInWater ()) {
@@ -1525,7 +1618,13 @@ void Bot::CheckTerrain (const ystl::Vector &dir_normal) {
         probe_timer_.start (kProbeTestTime);
       }
       else {
-        // all probes failed: back off sideways and force a repath instead of cycling again
+        // all probes failed: the hull may not fit this link at all, go around it or drop it
+        if (EscapeFailedLink ()) {
+          ResetCollision ();
+          return;
+        }
+
+        // otherwise back off sideways and force a repath instead of cycling again
         const float side = stuck_.side ? 1.0f : -1.0f;
         stuck_.side = !stuck_.side;
 

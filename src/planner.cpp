@@ -423,6 +423,11 @@ bool AStarAlgo::CantSkipNode (const int a, const int b, bool skip_vis_check) {
   if (mode_walls.HasWalls () && mode_walls.IsSegmentBlocked (graph[a].origin, graph[b].origin)) {
     return true;
   }
+
+  // a shortcut must not smooth over a link a bot already failed to pass
+  if (blocked_links.HasLinks () && blocked_links.IsBlocked (a, b)) {
+    return true;
+  }
   const auto &ag = graph[a];
   const auto &bg = graph[b];
 
@@ -600,7 +605,8 @@ AStarResult AStarAlgo::Find (Team bot_team, int src_index, int dest_index, NodeA
       }
 
       // skip links crossing a closed mode wall
-      if (mode_walls.IsSegmentBlocked (graph[current_index].origin, graph[child.index].origin)) {
+      if (mode_walls.IsSegmentBlocked (graph[current_index].origin, graph[child.index].origin) ||
+          blocked_links.IsBlocked (current_index, child.index)) {
         continue;
       }
       auto child_route = RouteAt (child.index);
@@ -811,7 +817,7 @@ bool DijkstraAlgo::Find (int src_index, int dest_index, NodeAdderFn on_added_nod
       }
 
       // skip links crossing a closed mode wall
-      if (mode_walls.IsSegmentBlocked (graph[current].origin, graph[link.index].origin)) {
+      if (mode_walls.IsSegmentBlocked (graph[current].origin, graph[link.index].origin) || blocked_links.IsBlocked (current, link.index)) {
         continue;
       }
       const auto dlink = distance_[current] + link.distance;
@@ -881,7 +887,7 @@ bool DijkstraAlgo::DistAll (int src_index, DistanceTable &distances, int slot) {
       }
 
       // skip links crossing a closed mode wall
-      if (mode_walls.IsSegmentBlocked (graph[current].origin, graph[link.index].origin)) {
+      if (mode_walls.IsSegmentBlocked (graph[current].origin, graph[link.index].origin) || blocked_links.IsBlocked (current, link.index)) {
         continue;
       }
       const auto dlink = distance[current] + link.distance;
@@ -946,7 +952,7 @@ bool PathPlanner::Find (int src_index, int dest_index, NodeAdderFn on_added_node
 
   // floyd matrix is precomputed without walls, so it's wall-unaware; use dijkstra whenever walls are up.
   // limit hit or floyd matrix is being rebuilt on worker thread, use dijkstra
-  if (memory_limit_hit_ || floyd_->IsRebuilding () || mode_walls.HasWalls ()) {
+  if (memory_limit_hit_ || floyd_->IsRebuilding () || mode_walls.HasWalls () || blocked_links.HasLinks ()) {
     return dijkstra_->Find (src_index, dest_index, on_added_node, path_distance);
   }
   return floyd_->Find (src_index, dest_index, on_added_node, path_distance);
@@ -958,7 +964,7 @@ bool PathPlanner::DistAll (int src_index, DistanceTable &distances, int slot) {
   }
 
   // dijkstra covers memory limit, rebuilds and walls (floyd matrix is wall-unaware)
-  if (memory_limit_hit_ || floyd_->IsRebuilding () || mode_walls.HasWalls ()) {
+  if (memory_limit_hit_ || floyd_->IsRebuilding () || mode_walls.HasWalls () || blocked_links.HasLinks ()) {
     return dijkstra_->DistAll (src_index, distances, slot);
   }
 
@@ -982,7 +988,7 @@ float PathPlanner::Dist (int src_index, int dest_index) {
   }
 
   // wall-aware distance: 2d shortcut would pretend goals across a wall are close
-  if (mode_walls.HasWalls ()) {
+  if (mode_walls.HasWalls () || blocked_links.HasLinks ()) {
     return static_cast<float> (dijkstra_->Dist (src_index, dest_index));
   }
 
@@ -1003,7 +1009,7 @@ float PathPlanner::PreciseDistance (int src_index, int dest_index) {
 
   // floyd matrix is wall-unaware, use dijkstra whenever walls are up
   // limit hit or floyd matrix is being rebuilt on worker thread, use dijkstra
-  if (memory_limit_hit_ || floyd_->IsRebuilding () || mode_walls.HasWalls ()) {
+  if (memory_limit_hit_ || floyd_->IsRebuilding () || mode_walls.HasWalls () || blocked_links.HasLinks ()) {
     return static_cast<float> (dijkstra_->Dist (src_index, dest_index));
   }
   return static_cast<float> (floyd_->Dist (src_index, dest_index));

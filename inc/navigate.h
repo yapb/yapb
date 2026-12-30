@@ -137,6 +137,29 @@ public:
     return cursor_ >= size_;
   }
 
+  // put a node in front of the current one (detours)
+  bool Prepend (int32_t node) {
+    if (!path_) {
+      return false;
+    }
+
+    if (cursor_ > 0) {
+      path_[--cursor_] = node;
+      return true;
+    }
+
+    if (size_ >= capacity_) {
+      return false;
+    }
+    for (size_t i = size_; i > 0; --i) {
+      path_[i] = path_[i - 1];
+    }
+    path_[0] = node;
+    ++size_;
+
+    return true;
+  }
+
   // add node to path
   void Add (int32_t node) {
     if (path_ && size_ < capacity_) {
@@ -201,6 +224,9 @@ struct StuckState {
   float strafe_side {}; // side of the last strafe escape (+1 right, -1 left)
   ystl::Vector strafe_origin {}; // where the last strafe escape started
   ystl::CountdownTimer strafe_keep {}; // re-stuck near strafe_origin within this window keeps the side
+  int32_t failed_from { kInvalidNodeIndex }; // link the last escape gave up on
+  int32_t failed_to { kInvalidNodeIndex };
+  ystl::CountdownTimer failed_keep {}; // the same link failing again within this window gets blocked
   ystl::CountdownTimer idle_repath {}; // force a repath after standing still for a while
 };
 

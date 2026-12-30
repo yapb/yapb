@@ -347,6 +347,24 @@ struct NavigateHook {
   static float TerrainStrafe (Bot &bot) {
     return bot.terrain_strafe_dir_;
   }
+  static bool Prepend (Bot &bot, int node) {
+    return bot.path_walk_.Prepend (node);
+  }
+  static bool EscapeLink (Bot &bot) {
+    return bot.EscapeFailedLink ();
+  }
+  static bool Detour (Bot &bot, int from, int to) {
+    return bot.DetourAroundLink (from, to);
+  }
+  static int FailedFrom (Bot &bot) {
+    return bot.stuck_.failed_from;
+  }
+  static int FailedTo (Bot &bot) {
+    return bot.stuck_.failed_to;
+  }
+  static int CurrentNode (Bot &bot) {
+    return bot.current_node_index_;
+  }
   static void ExecuteColl (Bot &bot) {
     bot.ExecuteCollisionResponse ();
   }
@@ -7510,6 +7528,144 @@ TEST_CASE ("unit/navigate_stuck_escape") {
   NavigateHook::CheckTerr (*bot, forward);
   CHECK (NavigateHook::CollState (*bot) == CollisionState::Probing);
   CHECK (NavigateHook::CollIndex (*bot) == 2);
+
+  table.pfnServerDeactivate ();
+  testhost::CloseFakeCs (cs);
+}
+
+TEST_CASE ("unit/navigate_failed_link") {
+  testhost::FakeEngine engine;
+  engine.Initialise (YAPB_TEST_GAMEDIR "/cstrike");
+
+  testhost::FakeCSApi cs {};
+  HOST_REQUIRE (testhost::ResolveFakeCs (YAPB_TEST_CSDLL, cs));
+  cs.reset ();
+
+  GiveFnptrsToDll (&engine.Funcs (), &engine.Globals ());
+  HOST_REQUIRE (cs.entered () != 0);
+
+  gamefuncs_t table {};
+  HOST_REQUIRE (GetEntityAPI (&table, 140) != 0);
+
+  game.Precache ();
+  table.pfnServerActivate (engine.EdictList (), engine.EdictCount (), 16);
+
+  // doorway: 0 -> 1 is the diagonal that clips a door leaf, 2 is the straight side approach, 3 lies beyond;
+  // 4..7 are unlinked filler, a* refuses graphs under kMaxNodeLinks nodes
+  graph.Reset ();
+
+  const ystl::Vector spots[8] = {
+    ystl::Vector (0.0f, 0.0f, 0.0f),
+    ystl::Vector (100.0f, 100.0f, 0.0f),
+    ystl::Vector (100.0f, 0.0f, 0.0f),
+    ystl::Vector (100.0f, 300.0f, 0.0f),
+    ystl::Vector (3000.0f, 0.0f, 0.0f),
+    ystl::Vector (3200.0f, 0.0f, 0.0f),
+    ystl::Vector (3400.0f, 0.0f, 0.0f),
+    ystl::Vector (3600.0f, 0.0f, 0.0f),
+  };
+
+  for (int i = 0; i < 8; ++i) {
+    Path path {};
+    path.origin = spots[i];
+    path.number = i;
+    path.radius = 16.0f;
+    path.light = kInvalidLightLevel;
+
+    for (auto &slot : path.links) {
+      slot.index = kInvalidNodeIndex;
+    }
+    graph.paths_.push (path);
+  }
+
+  auto link = [] (int from, int to, int distance) {
+    for (auto &slot : graph.paths_[static_cast<size_t> (from)].links) {
+      if (slot.index == kInvalidNodeIndex) {
+        slot.index = static_cast<int16_t> (to);
+        slot.distance = distance;
+        return;
+      }
+    }
+    HOST_REQUIRE (false);
+  };
+
+  link (0, 1, 141);
+  link (1, 0, 141);
+  link (0, 2, 100);
+  link (2, 0, 100);
+  link (2, 1, 100);
+  link (1, 2, 100);
+  link (1, 3, 200);
+  link (3, 1, 200);
+
+  graph.PopulateNodes ();
+  planner.Init ();
+  blocked_links.Reset ();
+
+  auto bot = CreateNavBot ("DoorBot", ystl::Vector (10.0f, 10.0f, 0.0f));
+  HOST_REQUIRE (bot.get () != nullptr);
+  bot->pev->flags |= FL_ONGROUND;
+
+  // the shared list keeps each link once and only what was added
+  blocked_links.Add (2, 3);
+  blocked_links.Add (2, 3);
+  CHECK (blocked_links.HasLinks ());
+  CHECK (blocked_links.IsBlocked (2, 3));
+  CHECK (!blocked_links.IsBlocked (3, 2));
+  blocked_links.Reset ();
+  CHECK (!blocked_links.HasLinks ());
+
+  // prepending puts the detour in front of the current node
+  NavigateHook::SetWalk (*bot, { 1, 3 });
+  CHECK (NavigateHook::Prepend (*bot, 2));
+  CHECK (NavigateHook::WalkLength (*bot) == 3);
+  CHECK (NavigateHook::WalkAt (*bot, 0) == 2);
+  CHECK (NavigateHook::WalkAt (*bot, 1) == 1);
+
+  // first failure on 0 -> 1 detours through the side node 2
+  NavigateHook::SetWalk (*bot, { 1, 3 });
+  NavigateHook::ChangeNode (*bot, 0);
+  NavigateHook::ChangeNode (*bot, 1);
+  CHECK (NavigateHook::EscapeLink (*bot));
+  CHECK (NavigateHook::CurrentNode (*bot) == 2);
+  CHECK (NavigateHook::WalkAt (*bot, 0) == 2);
+  CHECK (NavigateHook::WalkAt (*bot, 1) == 1);
+  CHECK (NavigateHook::FailedFrom (*bot) == 0);
+  CHECK (NavigateHook::FailedTo (*bot) == 1);
+  CHECK (!blocked_links.HasLinks ());
+
+  // the same link failing again is blocked for everyone and routed around
+  NavigateHook::SetWalk (*bot, { 1, 3 });
+  NavigateHook::ChangeNode (*bot, 0);
+  NavigateHook::ChangeNode (*bot, 1);
+  CHECK (NavigateHook::EscapeLink (*bot));
+  CHECK (blocked_links.IsBlocked (0, 1));
+  HOST_REQUIRE (NavigateHook::WalkLength (*bot) == 4);
+  CHECK (NavigateHook::WalkAt (*bot, 0) == 0);
+  CHECK (NavigateHook::WalkAt (*bot, 1) == 2);
+  CHECK (NavigateHook::WalkAt (*bot, 2) == 1);
+  CHECK (NavigateHook::WalkAt (*bot, 3) == 3);
+  blocked_links.Reset ();
+
+  // a detour leg the hull cannot fit is refused
+  engine.SetTraceHullHook ([] (const float *v1, const float *v2, int no_monsters, edict_t *skip, TraceResult *out) {
+    testhost::FakeEngine::TraceNoHit (v1, v2, no_monsters, skip, out);
+    out->flFraction = 0.5f;
+  });
+  engine.AdvanceTime (0.2f);
+  NavigateHook::SetWalk (*bot, { 1, 3 });
+  NavigateHook::ChangeNode (*bot, 0);
+  NavigateHook::ChangeNode (*bot, 1);
+  CHECK (!NavigateHook::Detour (*bot, 0, 1));
+  engine.SetTraceHullHook (nullptr);
+  engine.AdvanceTime (0.2f);
+
+  // ladders keep their own escape
+  graph.paths_[1].flags |= NodeFlag::Ladder;
+  NavigateHook::ChangeNode (*bot, 0);
+  NavigateHook::ChangeNode (*bot, 1);
+  CHECK (!NavigateHook::EscapeLink (*bot));
+  graph.paths_[1].flags &= ~NodeFlag::Ladder;
 
   table.pfnServerDeactivate ();
   testhost::CloseFakeCs (cs);

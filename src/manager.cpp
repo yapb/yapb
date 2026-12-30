@@ -2090,6 +2090,9 @@ void Bot::NewRound () {
   stuck_.airborne = false;
   stuck_.land_grace.invalidate ();
   stuck_.strafe_keep.invalidate ();
+  stuck_.failed_from = kInvalidNodeIndex;
+  stuck_.failed_to = kInvalidNodeIndex;
+  stuck_.failed_keep.invalidate ();
   notice_progress_.clear ();
 
   say_text_buffer_.time_next_chat = game.Time ();

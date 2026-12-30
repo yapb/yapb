@@ -1769,6 +1769,7 @@ edict_t *Bot::SetCorrectGrenadeVelocity (ystl::StringRef model) {
         ent->v.velocity = grenade_ + (grenade_ * frame_interval_ * 4.0f);
       }
       grenade_check_timer_.start (3.0f);
+      throw_look_hold_.start (GetLostEnemyHoldTime ());
 
       SelectBestWeapon ();
       CompleteTask ();

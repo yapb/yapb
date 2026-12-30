@@ -1026,7 +1026,9 @@ void Bot::UpdatePredictedIndex () {
     float max_predict_distance_sq {};
     const ystl::Vector *bot_origin {};
     const ystl::Vector *last_enemy_origin {};
-  } ctx { 0, current_node_index_, current_node_index, ystl::sqrf (max_predict_distance), &bot_origin, &last_enemy_origin };
+    ystl::Vector enemy_dir {};
+  } ctx { 0, current_node_index_, current_node_index, ystl::sqrf (max_predict_distance), &bot_origin, &last_enemy_origin,
+    (last_enemy_origin - bot_origin).normalize2d () };
 
   planner.Find (dest_index, current_node_index, [&ctx] (int index) {
     ++ctx.path_length;
@@ -1035,6 +1037,11 @@ void Bot::UpdatePredictedIndex () {
     const float dist_to_bot_sq = ctx.bot_origin->distance_sq (graph[index].origin);
 
     if (dist_from_enemy_sq > ctx.max_predict_distance_sq) {
+      return true;
+    }
+
+    // a route that loops round to the bot's back is not where the enemy was last seen
+    if (((graph[index].origin - *ctx.bot_origin).normalize2d () | ctx.enemy_dir) < kPredictMinCos) {
       return true;
     }
 
@@ -1067,6 +1074,11 @@ void Bot::UpdatePredictedIndex () {
   wipe_predict ();
 }
 
+float Bot::GetLostEnemyHoldTime () const {
+  // sharper bots let go of the last-seen spot sooner
+  return 2.0f - 0.25f * static_cast<float> (difficulty_);
+}
+
 void Bot::RefreshEnemyPredict () {
   if (is_creature_) {
     return;
@@ -1077,14 +1089,17 @@ void Bot::RefreshEnemyPredict () {
       !enemy_.last_origin.empty ()) {
     const auto distance_to_last_enemy_sq = enemy_.last_origin.distance_sq (pev->origin);
 
-    if (distance_to_last_enemy_sq < ystl::sqrf (2048.0f)) {
+    // a fresh loss is watched where the enemy vanished, guessing its path comes after
+    const bool hold_last_seen = see_enemy_timer_.less_than (GetLostEnemyHoldTime ()) || !throw_look_hold_.elapsed ();
+
+    if (!hold_last_seen && distance_to_last_enemy_sq < ystl::sqrf (2048.0f)) {
       aim_flags_ |= AimFlags::PredictPath;
     }
     const bool deny_last_enemy =
       pev->velocity.length_sq2d () > 0.0f && distance_to_last_enemy_sq < ystl::sqrf (256.0f) && shoot_time_ + 1.5f > game.Time ();
 
     if (!has_flag (aim_flags_, AimFlags::Enemy | AimFlags::PredictPath | AimFlags::Danger) && !deny_last_enemy &&
-        SeesEntity (enemy_.last_origin, true)) {
+        (hold_last_seen || SeesEntity (enemy_.last_origin, true))) {
       aim_flags_ |= AimFlags::LastEnemy;
     }
   }

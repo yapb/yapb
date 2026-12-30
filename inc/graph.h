@@ -602,9 +602,30 @@ private:
   static bool SegmentHitsBox (const ystl::Vector &a, const ystl::Vector &b, const ystl::Vector &mins, const ystl::Vector &maxs);
 };
 
+// links a bot failed to pass this round, shared since every player has the same hull
+class BlockedLinks final : public ystl::Singleton<BlockedLinks> {
+public:
+  static constexpr int kMaxLinks = 64;
+
+private:
+  struct Link {
+    int32_t from {}, to {};
+  };
+  Link links_[kMaxLinks] {};
+  int count_ {};
+
+public:
+  void Reset ();
+  void Add (int32_t from, int32_t to);
+
+  bool HasLinks () const;
+  bool IsBlocked (int32_t from, int32_t to) const;
+};
+
 // expose globals
 YSTL_EXPOSE_GLOBAL_SINGLETON (Graph, graph);
 YSTL_EXPOSE_GLOBAL_SINGLETON (ModeWalls, mode_walls);
+YSTL_EXPOSE_GLOBAL_SINGLETON (BlockedLinks, blocked_links);
 YSTL_EXPOSE_GLOBAL_SINGLETON (GraphUrlResolver, graph_urls);
 
 } // namespace bot

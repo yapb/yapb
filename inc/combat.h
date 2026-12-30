@@ -120,6 +120,7 @@ protected:
   ystl::Vector enemy_origin_ {}; // target origin chosen for shooting
   ystl::CountdownTimer forget_last_victim_timer_ {}; // time to forget last victim position ?
   ystl::CountdownTimer thru_wall_hold_timer_ {}; // holds thru-wall engagement without re-rolling chance
+  ystl::CountdownTimer throw_look_hold_ {}; // keeps watching the throw target before guessing the enemy path
   ystl::CountdownTimer thru_wall_reroll_timer_ {}; // backoff between discrete thru-wall chance rolls
   ProbeCache penetration_ {}; // cached penetrable-obstacle check
   ProbeCache dark_area_ {}; // cached dark-area check

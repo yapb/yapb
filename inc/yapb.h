@@ -571,6 +571,8 @@ private:
   bool IsMakingProgress (const ystl::Vector &dir_normal) const;
   bool IsWayAheadClear (const ystl::Vector &dir_normal) const;
   bool UpdateLandingGrace ();
+  bool EscapeFailedLink ();
+  bool DetourAroundLink (int from, int to);
 
   // compute collision weights for response
   void ComputeCollisionWeights (const ystl::Vector &dir_normal, CollisionWeights &weights);
@@ -714,6 +716,7 @@ private:
 
   // refresh enemy prediction data
   void RefreshEnemyPredict ();
+  float GetLostEnemyHoldTime () const;
 
   // check if bomb planting sound is audible
   ystl::Vector IsBombAudible ();

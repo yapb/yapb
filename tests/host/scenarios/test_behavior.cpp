@@ -336,6 +336,17 @@ struct BehaviorHook {
   static void SetWeaponType (Bot &bot, WeaponType type) {
     bot.weapon_type_ = type;
   }
+  static float HoldTime (Bot &bot) {
+    return bot.GetLostEnemyHoldTime ();
+  }
+  static void ThrowHold (Bot &bot, float time) {
+    if (time > 0.0f) {
+      bot.throw_look_hold_.start (time);
+    }
+    else {
+      bot.throw_look_hold_.invalidate ();
+    }
+  }
   static void RefreshPredict (Bot &bot) {
     bot.RefreshEnemyPredict ();
   }
@@ -1582,6 +1593,48 @@ TEST_CASE ("unit/behavior_predict") {
   BehaviorHook::RefreshPredict (*bot);
   CHECK (!has_flag (BehaviorHook::AimState (*bot), AimFlags::PredictPath));
   CHECK (has_flag (BehaviorHook::AimState (*bot), AimFlags::LastEnemy));
+
+  // ...a fresh loss keeps the look on the last-seen spot before guessing the path...
+  foe->v.origin = ystl::Vector (300.0f, 0.0f, 0.0f);
+  BehaviorHook::SetLastEnemy (*bot, foe);
+  BehaviorHook::SetAim (*bot, AimFlags::Invalid);
+  bot->see_enemy_timer_.start ();
+  BehaviorHook::RefreshPredict (*bot);
+  CHECK (!has_flag (BehaviorHook::AimState (*bot), AimFlags::PredictPath));
+  CHECK (has_flag (BehaviorHook::AimState (*bot), AimFlags::LastEnemy));
+
+  // ...once the hold runs out the guess takes over...
+  engine.AdvanceTime (BehaviorHook::HoldTime (*bot) + 0.1f);
+  BehaviorHook::SetAim (*bot, AimFlags::Invalid);
+  BehaviorHook::RefreshPredict (*bot);
+  CHECK (has_flag (BehaviorHook::AimState (*bot), AimFlags::PredictPath));
+
+  // ...a grenade just thrown holds the look again...
+  BehaviorHook::ThrowHold (*bot, 1.0f);
+  BehaviorHook::SetAim (*bot, AimFlags::Invalid);
+  BehaviorHook::RefreshPredict (*bot);
+  CHECK (!has_flag (BehaviorHook::AimState (*bot), AimFlags::PredictPath));
+  CHECK (has_flag (BehaviorHook::AimState (*bot), AimFlags::LastEnemy));
+  BehaviorHook::ThrowHold (*bot, 0.0f);
+
+  // ...the hold shrinks with skill...
+  const auto saved_difficulty = bot->difficulty_;
+  bot->difficulty_ = Difficulty::Noob;
+  CHECK (BehaviorHook::HoldTime (*bot) == 2.0f);
+  bot->difficulty_ = Difficulty::Expert;
+  CHECK (BehaviorHook::HoldTime (*bot) == 1.0f);
+  bot->difficulty_ = saved_difficulty;
+
+  // ...a trail that only reaches the bot from behind predicts nothing...
+  bot->pev->origin = ystl::Vector (650.0f, 0.0f, 0.0f);
+  foe->v.origin = ystl::Vector (700.0f, 0.0f, 0.0f);
+  clients.Update ();
+  BehaviorHook::SetLastEnemy (*bot, foe);
+  bot->see_enemy_timer_.start ();
+  engine.AdvanceTime (5.0f);
+  BehaviorHook::Predict (*bot);
+  CHECK (BehaviorHook::PredictIndex (*bot) == kInvalidNodeIndex);
+  bot->pev->origin = ystl::Vector (100.0f, 0.0f, 0.0f);
 
   // ...creatures skip the whole watch...
   BehaviorHook::SetCreature (*bot, true);

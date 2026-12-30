@@ -3458,6 +3458,36 @@ void Graph::ConvertCampDirection (Path &path) const {
   path.end.clamp_angles ();
 }
 
+void BlockedLinks::Reset () {
+  count_ = 0;
+}
+
+void BlockedLinks::Add (int32_t from, int32_t to) {
+  if (count_ >= kMaxLinks || IsBlocked (from, to)) {
+    return;
+  }
+  // entry first, then the count: path workers read without a lock
+  links_[count_] = { from, to };
+  ++count_;
+
+  if (ctrl.IsDebug (1)) {
+    game.Print ("Blocked link %d -> %d for this round.", from, to);
+  }
+}
+
+bool BlockedLinks::HasLinks () const {
+  return count_ > 0;
+}
+
+bool BlockedLinks::IsBlocked (int32_t from, int32_t to) const {
+  for (int i = 0; i < count_; ++i) {
+    if (links_[i].from == from && links_[i].to == to) {
+      return true;
+    }
+  }
+  return false;
+}
+
 void ModeWalls::Reset () {
   probed_ = false;
   shadow_count_ = 0;

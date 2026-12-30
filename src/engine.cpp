@@ -365,6 +365,7 @@ void Game::LevelShutdown () {
 
   // drop cached mode walls, map ents are freed
   mode_walls.Reset ();
+  blocked_links.Reset ();
 
   // suspend any analyzer tasks
   analyzer.Suspend ();
@@ -2280,6 +2281,7 @@ void GameState::RoundStart () {
   interesting_entities_update_time_.reset ();
 
   mode_walls.OnRoundStart ();
+  blocked_links.Reset ();
 }
 
 bool GameState::IsEarlyRound (const float timestamp) const {
