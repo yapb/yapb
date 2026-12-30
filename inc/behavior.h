@@ -192,6 +192,7 @@ protected:
   ystl::IntervalTimer last_equip_timer_ {}; // last time we equipped in buyzone
   ystl::CountdownTimer breakable_timer_ {}; // breakable acquired time
   ystl::CountdownTimer breakable_shoot_timer_ {}; // time when bot started shooting breakable
+  float breakable_health_ {}; // breakable health when the current shoot window opened
   ystl::CountdownTimer debug_update_timer_ {}; // time to update last debug timestamp
   float last_damage_timestamp_ {}; // last damage from take damage fn
   float moved_distance_ {}; // bot moved distance

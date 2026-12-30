@@ -1882,23 +1882,56 @@ void Bot::TaskShootBreakable () {
 
   // initialize shoot timer on first entry
   if (!breakable_shoot_timer_.started ()) {
-    breakable_shoot_timer_.start (3.5f);
+    breakable_shoot_timer_.start (kBreakableShootWindow);
+    breakable_health_ = breakable_entity_->v.health;
   }
   else if (breakable_shoot_timer_.elapsed ()) {
-    ignored_breakable_.push (breakable_entity_);
-    unbreakable_breakable_.push (breakable_entity_);
+    const float health = breakable_entity_->v.health;
 
-    breakable_entity_ = nullptr;
-    breakable_origin_.clear ();
-    breakable_shoot_timer_.invalidate ();
+    // a tough breakable that still loses health, or a reload eating the window, is not a failure
+    if (health < breakable_health_ || reload_data_.is_reloading || buttons_.IsReloading ()) {
+      breakable_shoot_timer_.start (kBreakableShootWindow);
+      breakable_health_ = health;
+    }
+    else {
+      ignored_breakable_.push (breakable_entity_);
+      unbreakable_breakable_.push (breakable_entity_);
 
-    CompleteTask ();
-    return;
+      breakable_entity_ = nullptr;
+      breakable_origin_.clear ();
+      breakable_shoot_timer_.invalidate ();
+
+      CompleteTask ();
+      return;
+    }
   }
 
   {
     Trace::Result tr {};
-    trace.Line (GetEyesPos (), breakable_origin_, TraceIgnore::Monsters, Ent (), &tr);
+    const ystl::Vector eyes = GetEyesPos ();
+    const auto &mins = breakable_entity_->v.absmin;
+    const auto &maxs = breakable_entity_->v.absmax;
+
+    // one unit inside the box so the trace ends on the breakable, thin axes keep their centre
+    auto inside = [] (float v, float lo, float hi) {
+      return hi - lo > 2.0f ? ystl::clamp (v, lo + 1.0f, hi - 1.0f) : (lo + hi) * 0.5f;
+    };
+    const ystl::Vector nearest { inside (eyes.x, mins.x, maxs.x), inside (eyes.y, mins.y, maxs.y), inside (eyes.z, mins.z, maxs.z) };
+
+    // up close the near face is the sure hit, a wide pane's centre can be out of knife reach or behind a frame
+    if (eyes.distance_sq (nearest) < ystl::sqrf (kBreakableNearAim)) {
+      breakable_origin_ = nearest;
+    }
+    trace.Line (eyes, breakable_origin_, TraceIgnore::Monsters, Ent (), &tr);
+
+    // the centre can hide behind a frame, the near face of a touching breakable is still shootable
+    if (tr.hit != breakable_entity_ && !ystl::fequal (tr.fraction, 1.0f)) {
+      trace.Line (eyes, nearest, TraceIgnore::Monsters, Ent (), &tr);
+
+      if (tr.hit == breakable_entity_ || ystl::fequal (tr.fraction, 1.0f)) {
+        breakable_origin_ = nearest;
+      }
+    }
 
     if (tr.hit != breakable_entity_ && !ystl::fequal (tr.fraction, 1.0f)) {
       if (game.IsBreakableEntity (tr.hit)) {

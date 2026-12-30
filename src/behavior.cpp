@@ -173,7 +173,8 @@ void Bot::CheckBreakable (edict_t *touch) {
   if (!game.HasBreakables ()) {
     return;
   }
-  const bool has_enemy = !game.IsNullEntity (enemy_.current);
+  // a remembered foe out of sight is no fight, the shoot task yields only to a visible one too
+  const bool has_enemy = !game.IsNullEntity (enemy_.current) && has_flag (states_, Sense::SeeingEnemy);
 
   // do not track breakables while fighting
   if (has_enemy) {

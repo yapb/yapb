@@ -196,6 +196,19 @@ struct TasksHook {
   static ystl::CountdownTimer &BreakableShootTimer (Bot &bot) {
     return bot.breakable_shoot_timer_;
   }
+  static void SetBreakableHealth (Bot &bot, float health) {
+    bot.breakable_health_ = health;
+  }
+  static ystl::Vector BreakableOrigin (Bot &bot) {
+    return bot.breakable_origin_;
+  }
+  static void ForgetBreakables (Bot &bot) {
+    bot.unbreakable_breakable_.clear ();
+    bot.ignored_breakable_.clear ();
+  }
+  static bool Unbreakable (Bot &bot, edict_t *ent) {
+    return bot.IsUnbreakableBreakable (ent);
+  }
   static ystl::CountdownTimer &FollowWaitTimer (Bot &bot) {
     return bot.follow_wait_timer_;
   }
@@ -2021,6 +2034,55 @@ TEST_CASE ("unit/tasks_frost") {
   }
   TasksHook::Execute (*bot);
   CHECK (bot->GetTaskId () != TaskId::ShootBreakable);
+  CHECK (TasksHook::Unbreakable (*bot, brk));
+
+  // ...glass still losing health keeps the shooting window open...
+  TasksHook::ForgetBreakables (*bot);
+  TasksHook::SetBreakable (*bot, brk, brk->v.origin);
+  bot->ClearTasks ();
+  bot->StartTask (TaskId::ShootBreakable, TaskPri::kShootBreakable, kInvalidNodeIndex, 0.0f, false);
+  HOST_REQUIRE (bot->GetTaskId () == TaskId::ShootBreakable);
+  TasksHook::BreakableShootTimer (*bot).start (0.0f);
+  TasksHook::SetBreakableHealth (*bot, brk->v.health + 10.0f);
+  bot->pev->v_angle = ystl::Vector (0.0f, 180.0f, 0.0f); // still turning, keeps the dry-clip exit out of the way
+  engine.AdvanceTime (0.2f);
+  TasksHook::Execute (*bot);
+  CHECK (bot->GetTaskId () == TaskId::ShootBreakable);
+  CHECK (!TasksHook::Unbreakable (*bot, brk));
+  CHECK (!TasksHook::BreakableShootTimer (*bot).elapsed ());
+
+  // ...a hidden centre falls back to the near face of the box...
+  brk->v.absmin = ystl::Vector (380.0f, -20.0f, -20.0f);
+  brk->v.absmax = ystl::Vector (420.0f, 20.0f, 60.0f);
+  const ystl::Vector centre = brk->v.origin;
+  engine.SetTraceLineHook ([brk, centre] (const float *v1, const float *v2, int no_monsters, edict_t *skip, TraceResult *out) {
+    testhost::FakeEngine::TraceNoHit (v1, v2, no_monsters, skip, out);
+
+    if (ystl::Vector (v2[0], v2[1], v2[2]) == centre) {
+      out->flFraction = 0.5f;
+      out->pHit = nullptr;
+    }
+    else {
+      out->flFraction = 0.9f;
+      out->pHit = brk;
+    }
+  });
+  engine.AdvanceTime (0.2f);
+  TasksHook::Execute (*bot);
+  engine.SetTraceLineHook (nullptr);
+  engine.AdvanceTime (0.2f);
+  CHECK (bot->GetTaskId () == TaskId::ShootBreakable);
+  CHECK (TasksHook::BreakableOrigin (*bot).x == 381.0f);
+
+  // ...touching range always aims at the near face...
+  TasksHook::SetBreakable (*bot, brk, brk->v.origin);
+  bot->pev->origin = ystl::Vector (360.0f, 0.0f, 0.0f);
+  engine.AdvanceTime (0.2f);
+  TasksHook::Execute (*bot);
+  CHECK (bot->GetTaskId () == TaskId::ShootBreakable);
+  CHECK (TasksHook::BreakableOrigin (*bot).x == 381.0f);
+  bot->pev->origin = ystl::Vector (100.0f, 0.0f, 0.0f);
+  bot->pev->v_angle = ystl::Vector (0.0f, 0.0f, 0.0f);
 
   // ...blocked glass is dropped...
   TasksHook::SetBreakable (*bot, brk, brk->v.origin);
