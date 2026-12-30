@@ -5340,7 +5340,7 @@ TEST_CASE ("unit/navigate_pinnacle") {
   CHECK (NavigateHook::UpdateNav (*bot));
   cv_debug_goal.Set (-1);
 
-  // ...leaving the ladder downwards jumps off...
+  // ...touching a ladder node from below never jumps: the engine would push the bot off the ladder...
   NavigateHook::ChangeNode (*bot, 0);
   NavigateHook::ChangeNode (*bot, 1);
   bot->pev->movetype = MOVETYPE_FLY;
@@ -5348,7 +5348,7 @@ TEST_CASE ("unit/navigate_pinnacle") {
   NavigateHook::SetLadderDir (*bot, LadderDir::Down);
   bot->pev->button = 0;
   NavigateHook::UpdateNav (*bot);
-  CHECK ((bot->pev->button & IN_JUMP) != 0);
+  CHECK ((bot->pev->button & IN_JUMP) == 0);
   bot->pev->movetype = MOVETYPE_WALK;
   bot->pev->origin = ystl::Vector (100.0f, 0.0f, 0.0f);
 

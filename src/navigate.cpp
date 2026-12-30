@@ -1840,11 +1840,6 @@ bool Bot::UpdateNavigation () {
       }
     }
 
-    // press jump button if we need to leave the ladder
-    if (!IsPreviousLadder () && IsOnLadder () && path_origin_.z < pev->origin.z && ladder_dir_ == LadderDir::Down) {
-      buttons_.PressJump ();
-    }
-
     // prevent bots-towers on ladders, unless teammates can pass through each other
     if (!IgnoresTeammateCollisions ()) {
       for (const auto &client : clients) {
