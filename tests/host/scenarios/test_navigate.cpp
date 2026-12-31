@@ -520,6 +520,12 @@ struct NavigateHook {
   static void SetLadderApproach (Bot &bot, bool value) {
     bot.ladder_approach_ = value;
   }
+  static void ClearJumpTime (Bot &bot) {
+    bot.jump_time_ = 0.0f;
+  }
+  static bool Jumping (Bot &bot) {
+    return bot.buttons_.IsJumping ();
+  }
   static bool LadderCrouchExit (Bot &bot) {
     return bot.IsLadderCrouchExit ();
   }
@@ -7664,6 +7670,22 @@ TEST_CASE ("unit/navigate_stuck_escape") {
   NavigateHook::CheckTerr (*bot, forward);
   CHECK (NavigateHook::CollState (*bot) == CollisionState::Probing);
   CHECK (NavigateHook::CollIndex (*bot) == 2);
+
+  // pinned on a ladder the only escape is to jump off, and it comes first
+  bot->pev->movetype = MOVETYPE_FLY;
+  Bot::CollisionWeights ladder_weights {};
+  NavigateHook::CollisionWeights (*bot, forward, ladder_weights);
+  CHECK (ladder_weights[CollisionState::Jump].weight == kLadderJumpOffWeight);
+  CHECK (ladder_weights[CollisionState::StrafeLeft].weight < kLadderJumpOffWeight);
+
+  NavigateHook::ResetColl (*bot);
+  NavigateHook::SetCollMove (*bot, 0, CollisionState::Jump);
+  NavigateHook::SetCollIndex (*bot, 0);
+  NavigateHook::ClearJumpTime (*bot);
+  bot->pev->button = 0;
+  NavigateHook::ExecuteColl (*bot);
+  CHECK (NavigateHook::Jumping (*bot));
+  bot->pev->movetype = MOVETYPE_WALK;
 
   table.pfnServerDeactivate ();
   testhost::CloseFakeCs (cs);

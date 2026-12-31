@@ -97,6 +97,7 @@ constexpr auto kPredictMinCos = 0.2588f; // cos 75: predicted spots stay on the 
 constexpr auto kFailedLinkMemory = 10.0f; // a link failing again within this time is blocked instead of detoured
 constexpr auto kDetourRadius = 256.0f; // farthest side node a detour may pick
 constexpr auto kBreakableShootWindow = 3.5f; // a breakable that loses no health in this window counts as unbreakable
+constexpr auto kLadderJumpOffWeight = 100; // a climber stuck on a ladder jumps off before anything else
 constexpr auto kLadderApproachRange = 64.0f; // flat run-up to the ladder entry walked at reduced speed
 constexpr auto kLadderClimbRise = 16.0f; // a ladder target further up or down than this is a climb, closer is stepping off
 constexpr auto kLadderCrouchExit = 36.0f; // on a ladder, duck only when a crouch node is within this height

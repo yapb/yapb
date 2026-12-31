@@ -1009,7 +1009,8 @@ bool Bot::DetectStuckStatus (const ystl::Vector &dir_normal) {
   }
 
   // rolling average of horizontal speed smooths out per-frame jitter
-  const float speed2d = pev->velocity.length2d ();
+  // a climber moves vertically, flat speed would read every climb as stuck
+  const float speed2d = IsOnLadder () ? pev->velocity.length () : pev->velocity.length2d ();
   stuck_.avg_speed += (speed2d - stuck_.avg_speed) * ystl::min (1.0f, frame_interval_ * 6.0f);
 
   // an escaped bot sheds the stuck state once it crawls clear of the stuck spot or runs toward its goal again
@@ -1197,8 +1198,9 @@ void Bot::ComputeCollisionWeights (const ystl::Vector &dir_normal, CollisionWeig
   CollisionProbe bits = CollisionProbe::None;
 
   // determine available probe options based on environment
+  // a stuck climber can only let go: strafes are dropped on ladders, so jumping off is the one move left
   if (IsOnLadder ()) {
-    bits |= CollisionProbe::Strafe;
+    bits |= CollisionProbe::Jump;
   }
   else if (IsInWater ()) {
     bits |= (CollisionProbe::Strafe | CollisionProbe::Jump);
@@ -1308,6 +1310,10 @@ void Bot::ComputeCollisionWeights (const ystl::Vector &dir_normal, CollisionWeig
       jump_weight -= 12;
     }
 
+    // pinned on a ladder nothing else moves the bot, try it first
+    if (IsOnLadder ()) {
+      jump_weight = kLadderJumpOffWeight;
+    }
   }
 
   // strafe weight calculation
@@ -1432,7 +1438,7 @@ void Bot::ExecuteCollisionResponse () {
   switch (collide_moves_[coll_state_index_]) {
   case CollisionState::Jump:
     // jump once, not every tick: a held IN_JUMP bunny-hops in place and shakes the model
-    if ((IsOnFloor () || IsInWater ()) && !IsOnLadder () && jump_time_ + 0.75f < game.Time ()) {
+    if ((IsOnFloor () || IsInWater () || IsOnLadder ()) && jump_time_ + 0.75f < game.Time ()) {
       if (IsInWater () || !is_creature_ || last_damage_timestamp_ < game.Time () || has_flag (current_travel_flags_, PathFlag::Jump) ||
           IsStuckState ()) {
         buttons_.PressJump ();
