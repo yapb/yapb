@@ -1988,6 +1988,11 @@ void Bot::TaskShootBreakable () {
       }
     }
   }
+  else if (IsOnLadder ()) {
+    // on a ladder the look pitch steers the climb, hold still while turning to the breakable
+    move_speed_ = 0.0f;
+    strafe_speed_ = 0.0f;
+  }
   else {
     check_terrain_ = true;
     move_to_goal_ = true;
