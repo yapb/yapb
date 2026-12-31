@@ -120,6 +120,50 @@ TEST_CASE ("unit/hooks_query") {
     CHECK (buffer.Read<uint8_t> () == 0);
   }
 
+  // ...a write after a failed read or skip patches nothing, no earlier bytes and nothing past the end...
+  {
+    const uint8_t raw[] = { 1, 2, 3 };
+    QueryBuffer buffer { raw, sizeof (raw), 0 };
+
+    CHECK (buffer.Read<uint8_t> () == 1);
+    CHECK (buffer.Read<int32_t> () == 0);
+    buffer.Write<int32_t> (0x7f7f7f7f);
+
+    buffer.Skip<uint8_t> ();
+    buffer.Skip<int32_t> ();
+    buffer.Write<uint8_t> (9);
+
+    auto [data, length] = buffer.Data ();
+    CHECK (length == 3);
+    CHECK (data[0] == 1);
+    CHECK (data[1] == 2);
+    CHECK (data[2] == 3);
+  }
+
+  // ...a shift past the end or a write wider than the bytes read patches nothing...
+  {
+    const uint8_t raw[] = { 4, 5 };
+    QueryBuffer shifted { raw, sizeof (raw), 8 };
+
+    CHECK (shifted.Read<uint8_t> () == 0);
+    shifted.Write<uint8_t> (0);
+
+    QueryBuffer narrow { raw, sizeof (raw), 0 };
+    CHECK (narrow.Read<uint8_t> () == 4);
+    narrow.Write<int32_t> (0);
+
+    QueryBuffer empty { raw, 0, 0 };
+    empty.ShiftToEnd ();
+    empty.Write<uint8_t> (0);
+
+    auto [data, length] = narrow.Data ();
+    CHECK (length == 2);
+    CHECK (data[0] == 4);
+    CHECK (data[1] == 5);
+    CHECK (shifted.Data ().second == 2);
+    CHECK (empty.Data ().second == 0);
+  }
+
   // ...strings stop at nulls, skips hop over them...
   {
     const uint8_t raw[] = { 'a', 'b', 0, 'c', 0 };

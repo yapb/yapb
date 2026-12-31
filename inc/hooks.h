@@ -13,6 +13,7 @@ namespace bot {
 class QueryBuffer {
   ystl::SmallArray<uint8_t> buffer_ {};
   size_t cursor_ {};
+  bool last_ok_ {}; // the last read, skip or shift moved over real bytes
 
 public:
   QueryBuffer (const uint8_t *msg, size_t length, size_t shift) : cursor_ (0) {
@@ -26,18 +27,24 @@ public:
     constexpr auto size = sizeof (T);
 
     if (cursor_ + size > buffer_.size ()) {
+      last_ok_ = false;
       return 0;
     }
 
     memcpy (&result, buffer_.data () + cursor_, size);
     cursor_ += size;
+    last_ok_ = true;
 
     return result;
   }
 
-  // must be called right after read
+  // must be called right after read, a failed read or skip leaves nothing to patch
   template <typename T> void Write (T value) {
     constexpr auto size = sizeof (value);
+
+    if (!last_ok_ || cursor_ < size || cursor_ > buffer_.size ()) {
+      return;
+    }
     memcpy (buffer_.data () + cursor_ - size, &value, size);
   }
 
@@ -45,9 +52,11 @@ public:
     constexpr auto size = sizeof (T);
 
     if (cursor_ + size > buffer_.size ()) {
+      last_ok_ = false;
       return;
     }
     cursor_ += size;
+    last_ok_ = true;
   }
 
   void SkipString () {
@@ -75,6 +84,7 @@ public:
 
   void ShiftToEnd () {
     cursor_ = buffer_.size ();
+    last_ok_ = true;
   }
 
 public:
