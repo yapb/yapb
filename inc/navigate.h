@@ -38,6 +38,12 @@ enum class GoalTactic : int32_t {
   RescueHostage
 };
 
+// direction the planned move and strafe speeds are measured against
+enum class MoveFrame : int32_t {
+  Path, // move_angles_, the way to the destination
+  View // the bot's own view, combat and blind movement
+};
+
 // ladder move direction
 enum class LadderDir : int32_t {
   Down,
@@ -295,6 +301,8 @@ protected:
   DoorBlockType door_block_type_ {}; // type of door blocker
   LiftState lift_state_ {}; // state of lift handling
   LadderDir ladder_dir_ {}; // ladder move direction
+  ystl::Vector ladder_normal_ {}; // flat face normal of the ladder being climbed, points toward the climber
+  bool ladder_approach_ {}; // walking the last stretch square into a ladder this think
   int rechoice_goal_count_ {}; // multiple failed goals?
 
   ystl::CountdownTimer first_collide_timer_ {}; // time of first collision
@@ -346,9 +354,12 @@ protected:
   ystl::Vector desired_velocity_ {}; // desired velocity for jump nodes
   ystl::Vector fall_down_point_[2] {}; // falling point
 
+  MoveFrame move_frame_ {}; // what move_speed_ and strafe_speed_ are measured against
+  float cmd_forward_ {}; // move speed turned into the view frame for the engine
+  float cmd_side_ {}; // strafe speed turned into the view frame for the engine
+
   Path *path_ {}; // pointer to the current path node
 
-  ystl::CountdownTimer approaching_ladder_timer_ {}; // bot is approaching ladder
   ystl::CountdownTimer lost_reachable_node_timer_ {}; // bot's issuing next node, probably he's lost
   ystl::CountdownTimer fix_fall_timer_ {}; // timer we're fixed fall last time
   ystl::CountdownTimer repath_timer_ {}; // bots is going to repath his route

@@ -70,25 +70,30 @@ void InputButtons::Translate (Bot &bot) {
   }
 
   if (!IsMovingForwardBack ()) {
-    if (bot.move_speed_ > 0.0f) {
+    if (bot.cmd_forward_ > 0.0f) {
       PressForward ();
     }
-    else if (bot.move_speed_ < 0.0f) {
+    else if (bot.cmd_forward_ < 0.0f) {
       PressBack ();
     }
   }
 
   // strafing on a ladder slides the bot off sideways, drop it at the output stage
   if (bot.IsOnLadder ()) {
-    bot.strafe_speed_ = 0.0f;
+    bot.cmd_side_ = 0.0f;
     ReleaseStrafe ();
+
+    // ducking climbs at a third of the speed, keep it only for the last stretch into a crouch node
+    if (!bot.IsLadderCrouchExit ()) {
+      ReleaseDuck ();
+    }
   }
 
   if (!IsStrafing ()) {
-    if (bot.strafe_speed_ > 0.0f) {
+    if (bot.cmd_side_ > 0.0f) {
       PressMoveRight ();
     }
-    else if (bot.strafe_speed_ < 0.0f) {
+    else if (bot.cmd_side_ < 0.0f) {
       PressMoveLeft ();
     }
   }

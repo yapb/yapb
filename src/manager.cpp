@@ -355,24 +355,15 @@ void TickManager::RunCommand (Bot *bot) {
     bot->pending_attack2_ = false;
   }
 
+  // turns the planned speeds into the view frame, so the engine can always get the view
   bot->TranslateInput ();
-
-  auto input_angles = [bot] () {
-    if (bot->IsStuckState () || bot->GetTaskId () == TaskId::Attack || !bot->approaching_ladder_timer_.elapsed ()) {
-      return bot->pev->v_angle;
-    }
-
-    // while idle send the ai look so view and model agree
-    if (ystl::fzero (bot->move_speed_) && ystl::fzero (bot->strafe_speed_)) {
-      return bot->pev->v_angle;
-    }
-    return bot->move_angles_;
-  };
 
   const auto input_buttons = static_cast<uint16_t> (bot->buttons_.Bits ());
   const auto input_impulse = static_cast<uint8_t> (bot->pev->impulse);
 
-  engfuncs.pfnRunPlayerMove (bot->Ent (), input_angles (), bot->move_speed_, bot->strafe_speed_, 0.0f, input_buttons, input_impulse, msec_val);
+  // the view goes out unchanged: aim, ladder pitch and body all follow the look code
+  engfuncs.pfnRunPlayerMove (
+    bot->Ent (), bot->pev->v_angle, bot->cmd_forward_, bot->cmd_side_, 0.0f, input_buttons, input_impulse, msec_val);
 
   // save our own copy of old buttons, since bot code is not running every frame now
   bot->old_buttons_ = bot->buttons_.Bits ();
@@ -2055,7 +2046,6 @@ void Bot::NewRound () {
   }
   ShowChatterIcon (false);
 
-  approaching_ladder_timer_.invalidate ();
   forget_last_victim_timer_.invalidate ();
   lost_reachable_node_timer_.invalidate ();
   fix_fall_timer_.invalidate ();

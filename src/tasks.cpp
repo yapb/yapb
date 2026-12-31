@@ -867,6 +867,7 @@ void Bot::TaskPause () {
     if (move_speed_ < -pev->maxspeed) {
       move_speed_ = -pev->maxspeed;
     }
+    move_frame_ = MoveFrame::View; // back away from where it looks and sprays
     look_.safe = GetEyesPos () + pev->v_angle.forward () * 500.0f;
 
     aim_flags_ |= AimFlags::Override;
@@ -926,6 +927,7 @@ void Bot::TaskBlind () {
   else {
     move_speed_ = blind_.move_speed;
     strafe_speed_ = blind_.side_move_speed;
+    move_frame_ = MoveFrame::View; // a blinded bot stumbles relative to where it faces
     if (blind_.duck) {
       buttons_.PressDuck ();
     }

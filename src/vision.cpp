@@ -233,8 +233,8 @@ void Bot::UpdateLookAngles () {
     adjust_yaw_for_navigation ();
   }
 
-  // freeze pitch when the target is almost straight above or below
-  if (!engaging && (look_.main - GetEyesPos ()).length_sq2d () < ystl::sqrf (48.0f)) {
+  // freeze pitch when the target is almost straight above or below, except on a ladder where the pitch picks the climb direction
+  if (!engaging && !IsOnLadder () && (look_.main - GetEyesPos ()).length_sq2d () < ystl::sqrf (48.0f)) {
     angle_diff_pitch = 0.0f;
   }
 
@@ -517,8 +517,27 @@ void Bot::SetAimDirection () {
 
     bool target_set = false;
 
+    // on a ladder the engine climbs along the view and slides along any sideways lean, so face square into the rungs and tilt toward
+    // the climb, from the run-up on; step-offs look at the exit itself
+    if (IsOnLadder () || ladder_approach_) {
+      if (IsOnLadder ()) {
+        UpdateLadderNormal ();
+      }
+
+      const float rise = dest_origin_.z - pev->origin.z;
+
+      if (!ladder_normal_.empty () && ystl::abs (rise) > kLadderClimbRise) {
+        look_.main = GetEyesPos () - ladder_normal_ * 16.0f;
+        look_.main.z += rise > 0.0f ? 128.0f : -128.0f;
+      }
+      else {
+        look_.main = dest_origin_;
+      }
+      target_set = true;
+    }
+
     // danger: look at known danger node if far enough
-    if (bots.EnemySpotted () && num_enemies_left_ > 0 && can_set_aim_direction_ && see_enemy_timer_.greater_than (4.0f) &&
+    if (!target_set && bots.EnemySpotted () && num_enemies_left_ > 0 && can_set_aim_direction_ && see_enemy_timer_.greater_than (4.0f) &&
         graph.Exists (current_node_index_) && !has_flag (aim_flags_, AimFlags::PredictPath)) {
 
       int danger_index = kInvalidNodeIndex;
@@ -613,27 +632,6 @@ void Bot::SetAimDirection () {
             target_set = true;
           }
         }
-      }
-
-      // ladder: look forward toward destination when climbing/descending
-      if (!target_set && IsOnLadder () && IsPreviousLadder () && !has_flag (path_flags_, NodeFlag::Ladder)) {
-
-        // look toward destination instead of backward at previous node to prevent climbing backwards
-        if (ladder_dir_ == LadderDir::Down) {
-
-          // descending: look at a point in front and below, closer to current position
-          ystl::Vector forward {};
-          move_angles_.angle_vectors (&forward, nullptr, nullptr);
-
-          look_.main = pev->origin + forward * 48.0f;
-          look_.main.z = pev->origin.z - 24.0f;
-        }
-        else {
-          // ascending: look toward destination
-          look_.main = dest_origin_;
-          look_.main.z = ystl::max (dest_origin_.z, pev->origin.z) + 16.0f;
-        }
-        target_set = true;
       }
     }
 

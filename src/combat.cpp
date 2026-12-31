@@ -1207,6 +1207,9 @@ void Bot::AttackMovement () {
     return;
   }
 
+  // fight moves (approach, retreat, dodge strafes) are measured against the bot's view on the enemy
+  move_frame_ = MoveFrame::View;
+
   // use actual distance to enemy, not to aim point (which has error/compensation offset)
   const auto distance_sq = pev->origin.distance_sq (enemy_.current->v.origin);
 

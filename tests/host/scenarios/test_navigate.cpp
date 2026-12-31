@@ -497,6 +497,32 @@ struct NavigateHook {
   static void SetRechoice (Bot &bot, int value) {
     bot.rechoice_goal_count_ = value;
   }
+  static float CmdForward (Bot &bot) {
+    return bot.cmd_forward_;
+  }
+  static float CmdSide (Bot &bot) {
+    return bot.cmd_side_;
+  }
+  static void SetMoveFrame (Bot &bot, MoveFrame frame) {
+    bot.move_frame_ = frame;
+  }
+  static void LadderNormalUpdate (Bot &bot) {
+    bot.UpdateLadderNormal ();
+  }
+  static ystl::Vector LadderNormal (Bot &bot) {
+    return bot.ladder_normal_;
+  }
+  static ystl::Vector NavLook (Bot &bot) {
+    bot.aim_flags_ = AimFlags::Nav;
+    bot.SetAimDirection ();
+    return bot.look_.main;
+  }
+  static void SetLadderApproach (Bot &bot, bool value) {
+    bot.ladder_approach_ = value;
+  }
+  static bool LadderCrouchExit (Bot &bot) {
+    return bot.IsLadderCrouchExit ();
+  }
   static void SetPathFlags (Bot &bot, NodeFlag flags) {
     bot.path_flags_ = flags;
   }
@@ -2360,9 +2386,119 @@ TEST_CASE ("unit/navigate_ladder_strafe") {
   NavigateHook::SetStrafe (*bot, 250.0f);
   bot->pev->button = 0;
   NavigateHook::TranslateInput (*bot);
-  CHECK (NavigateHook::StrafeSpeed (*bot) == 0.0f);
+  CHECK (NavigateHook::CmdSide (*bot) == 0.0f);
   CHECK ((bot->pev->button & (IN_MOVELEFT | IN_MOVERIGHT)) == 0);
 
+  // the ladder face is read fresh while climbing, no ladder near means no face
+  NavigateHook::LadderNormalUpdate (*bot);
+  CHECK (NavigateHook::LadderNormal (*bot).empty ());
+
+  edict_t *ladder = engine.SpawnEntity ("func_ladder");
+  HOST_REQUIRE (ladder != nullptr);
+  ladder->v.origin = ystl::Vector (20.0f, 0.0f, 0.0f);
+  engine.SetTraceModelHook ([] (const float *v1, const float *v2, int no_monsters, edict_t *skip, TraceResult *out) {
+    testhost::FakeEngine::TraceNoHit (v1, v2, no_monsters, skip, out);
+    out->flFraction = 0.5f;
+    out->vecPlaneNormal = ystl::Vector (-1.0f, 0.0f, 0.3f);
+  });
+  NavigateHook::LadderNormalUpdate (*bot);
+  CHECK (NavigateHook::LadderNormal (*bot).x == -1.0f);
+  CHECK (NavigateHook::LadderNormal (*bot).z == 0.0f);
+
+  // climbing looks square into the rungs and steeply toward the climb, stepping off looks at the exit
+  NavigateHook::SetDestOrigin (*bot, bot->pev->origin + ystl::Vector (0.0f, 30.0f, 200.0f));
+  const ystl::Vector up_look = NavigateHook::NavLook (*bot);
+  CHECK (up_look.x > bot->GetEyesPos ().x);
+  CHECK (up_look.y == bot->GetEyesPos ().y);
+  CHECK (up_look.z > bot->GetEyesPos ().z + 100.0f);
+
+  NavigateHook::SetDestOrigin (*bot, bot->pev->origin + ystl::Vector (0.0f, 0.0f, -200.0f));
+  CHECK (NavigateHook::NavLook (*bot).z < bot->GetEyesPos ().z - 100.0f);
+
+  const ystl::Vector exit = bot->pev->origin + ystl::Vector (40.0f, 0.0f, 8.0f);
+  NavigateHook::SetDestOrigin (*bot, exit);
+  CHECK (NavigateHook::NavLook (*bot) == exit);
+
+  // the run-up on the ground already faces the rungs, so the bot meets the ladder looking up it
+  bot->pev->movetype = MOVETYPE_WALK;
+  NavigateHook::SetLadderApproach (*bot, true);
+  NavigateHook::SetDestOrigin (*bot, bot->pev->origin + ystl::Vector (0.0f, 0.0f, 150.0f));
+  const ystl::Vector run_up = NavigateHook::NavLook (*bot);
+  CHECK (run_up.x > bot->GetEyesPos ().x);
+  CHECK (run_up.z > bot->GetEyesPos ().z + 100.0f);
+  NavigateHook::SetLadderApproach (*bot, false);
+  bot->pev->movetype = MOVETYPE_FLY;
+  engine.SetTraceModelHook (nullptr);
+
+  // a face the trace misses leaves no normal
+  NavigateHook::LadderNormalUpdate (*bot);
+  CHECK (NavigateHook::LadderNormal (*bot).empty ());
+  engfuncs.pfnRemoveEntity (ladder);
+
+  // ducking on a ladder climbs at a third of the speed, it is dropped...
+  NavigateHook::SetPathFlags (*bot, NodeFlag::Ladder);
+  NavigateHook::SetPathOriginVec (*bot, ystl::Vector (0.0f, 0.0f, 100.0f));
+  bot->pev->button = IN_DUCK;
+  CHECK (!NavigateHook::LadderCrouchExit (*bot));
+  NavigateHook::TranslateInput (*bot);
+  CHECK ((bot->pev->button & IN_DUCK) == 0);
+
+  // ...a crouch node far below still drops it...
+  NavigateHook::SetPathFlags (*bot, NodeFlag::Crouch);
+  NavigateHook::SetPathOriginVec (*bot, ystl::Vector (0.0f, 0.0f, -80.0f));
+  bot->pev->button = IN_DUCK;
+  CHECK (!NavigateHook::LadderCrouchExit (*bot));
+  NavigateHook::TranslateInput (*bot);
+  CHECK ((bot->pev->button & IN_DUCK) == 0);
+
+  // ...but a crouch vent level with the ladder top keeps it, even a hull width away
+  NavigateHook::SetPathOriginVec (*bot, ystl::Vector (0.0f, 60.0f, 10.0f));
+  bot->pev->button = IN_DUCK;
+  CHECK (NavigateHook::LadderCrouchExit (*bot));
+  NavigateHook::TranslateInput (*bot);
+  CHECK ((bot->pev->button & IN_DUCK) != 0);
+  NavigateHook::SetPathFlags (*bot, static_cast<NodeFlag> (0));
+
+  // path speeds turn into the view frame: walking along +x while looking along +y is a right strafe
+  bot->pev->movetype = MOVETYPE_WALK;
+  bot->pev->v_angle = ystl::Vector (0.0f, 90.0f, 0.0f);
+  NavigateHook::SetMoveAngles (*bot, ystl::Vector (0.0f, 0.0f, 0.0f));
+  NavigateHook::SetMoveSpeed (*bot, 250.0f);
+  NavigateHook::SetStrafe (*bot, 0.0f);
+  NavigateHook::SetMoveFrame (*bot, MoveFrame::Path);
+  bot->pev->button = 0;
+  NavigateHook::TranslateInput (*bot);
+  CHECK (ystl::abs (NavigateHook::CmdForward (*bot)) < 0.01f);
+  CHECK (ystl::abs (NavigateHook::CmdSide (*bot) - 250.0f) < 0.01f);
+  CHECK ((bot->pev->button & IN_MOVERIGHT) != 0);
+  CHECK ((bot->pev->button & (IN_FORWARD | IN_BACK)) == 0);
+
+  // ...a path strafe left while facing -y is a backward move...
+  bot->pev->v_angle = ystl::Vector (0.0f, -90.0f, 0.0f);
+  NavigateHook::SetMoveSpeed (*bot, 0.0f);
+  NavigateHook::SetStrafe (*bot, -250.0f);
+  bot->pev->button = 0;
+  NavigateHook::TranslateInput (*bot);
+  CHECK (ystl::abs (NavigateHook::CmdForward (*bot) + 250.0f) < 0.01f);
+  CHECK (ystl::abs (NavigateHook::CmdSide (*bot)) < 0.01f);
+
+  // ...view-frame speeds pass through untouched...
+  NavigateHook::SetMoveFrame (*bot, MoveFrame::View);
+  NavigateHook::SetMoveSpeed (*bot, 250.0f);
+  NavigateHook::SetStrafe (*bot, -100.0f);
+  NavigateHook::TranslateInput (*bot);
+  CHECK (NavigateHook::CmdForward (*bot) == 250.0f);
+  CHECK (NavigateHook::CmdSide (*bot) == -100.0f);
+
+  // ...and on a ladder forward stays forward, the view already points at the climb
+  bot->pev->movetype = MOVETYPE_FLY;
+  NavigateHook::SetMoveFrame (*bot, MoveFrame::Path);
+  NavigateHook::SetStrafe (*bot, 0.0f);
+  NavigateHook::TranslateInput (*bot);
+  CHECK (NavigateHook::CmdForward (*bot) == 250.0f);
+  bot->pev->movetype = MOVETYPE_WALK;
+  bot->pev->v_angle = ystl::Vector (0.0f, 0.0f, 0.0f);
+  NavigateHook::SetMoveSpeed (*bot, 0.0f);
   // control: on the ground the same strafe drives buttons
   bot->pev->movetype = MOVETYPE_WALK;
   NavigateHook::SetStrafe (*bot, 250.0f);

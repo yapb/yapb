@@ -1822,6 +1822,9 @@ void Bot::Logic () {
     if (!IsDeadlyMove (spot)) {
       move_speed_ = -pev->maxspeed;
       strafe_speed_ = pev->maxspeed * static_cast<float> (need_avoid_grenade_);
+
+      // the escape spot was picked from the view, so are the speeds
+      move_frame_ = MoveFrame::View;
     }
   }
 

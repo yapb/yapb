@@ -364,6 +364,7 @@ void FakeEngine::Initialise (const char *game_dir, int max_clients) {
 
   trace_line_hook_ = nullptr;
   trace_hull_hook_ = nullptr;
+  trace_model_hook_ = nullptr;
   point_contents_hook_ = nullptr;
   trace_texture_hook_ = nullptr;
 
@@ -862,7 +863,11 @@ void FakeEngine::ThunkTraceHull (const float *v1, const float *v2, int no_monste
 
 void FakeEngine::ThunkTraceModel (const float *v1, const float *v2, int hull, edict_t *pent, TraceResult *ptr) {
   (void)hull;
-  (void)pent;
+
+  if (s_active->trace_model_hook_ != nullptr) {
+    s_active->trace_model_hook_ (v1, v2, 0, pent, ptr);
+    return;
+  }
   NoHit (v1, v2, ptr);
 }
 

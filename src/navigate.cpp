@@ -1307,6 +1307,7 @@ void Bot::ComputeCollisionWeights (const ystl::Vector &dir_normal, CollisionWeig
       // penalty: jumping is often unnecessary when strafing would work
       jump_weight -= 12;
     }
+
   }
 
   // strafe weight calculation
@@ -1791,10 +1792,36 @@ void Bot::ResetMovement () {
   move_speed_ = 0.0f;
   strafe_speed_ = 0.0f;
   move_angles_.clear ();
+  move_frame_ = MoveFrame::Path;
+  ladder_approach_ = false;
   jump_sequence_ = false;
 }
 
 void Bot::TranslateInput () {
+  // path speeds are planned along move_angles_, the engine reads every speed against the view it is sent;
+  // on a ladder the engine climbs along the view itself and the look code aims it at the climb target, so forward stays forward
+  if (move_frame_ == MoveFrame::Path && !IsOnLadder () && (!ystl::fzero (move_speed_) || !ystl::fzero (strafe_speed_))) {
+    const float delta = ystl::deg2rad (ystl::wrap_angle (move_angles_.y - pev->v_angle.y));
+
+    const float cos_delta = ystl::cosf (delta);
+    const float sin_delta = ystl::sinf (delta);
+
+    cmd_forward_ = move_speed_ * cos_delta + strafe_speed_ * sin_delta;
+    cmd_side_ = strafe_speed_ * cos_delta - move_speed_ * sin_delta;
+
+    // float residue of a right angle would still press a button
+    if (ystl::abs (cmd_forward_) < 1.0f) {
+      cmd_forward_ = 0.0f;
+    }
+
+    if (ystl::abs (cmd_side_) < 1.0f) {
+      cmd_side_ = 0.0f;
+    }
+  }
+  else {
+    cmd_forward_ = move_speed_;
+    cmd_side_ = strafe_speed_;
+  }
   buttons_.Translate (*this);
 }
 
@@ -1916,20 +1943,31 @@ bool Bot::UpdateNavigation () {
   if (has_flag (path_flags_, NodeFlag::Ladder)) {
     const auto prev_node_index = previous_nodes_[0];
     const auto ladder_distance_sq = pev->origin.distance_sq (path_origin_);
-    const bool approaching_ladder =
-      graph.Exists (prev_node_index) && !has_flag (graph[prev_node_index].flags, NodeFlag::Ladder) && ladder_distance_sq < ystl::sqrf (64.0f);
+
+    // the foot node counts as reached up to 72 units away, after that the current node is high up the ladder,
+    // so measure the run-up flat to the ladder entry: the previous node once it is a ladder one, else the current node
+    const bool entry_is_previous = graph.Exists (prev_node_index) && has_flag (graph[prev_node_index].flags, NodeFlag::Ladder);
+    const ystl::Vector &ladder_entry = entry_is_previous ? graph[prev_node_index].origin : path_origin_;
+
+    const bool approaching_ladder = graph.Exists (prev_node_index) && !IsOnLadder () && IsOnFloor () &&
+                                    pev->origin.distance_sq2d (ladder_entry) < ystl::sqrf (kLadderApproachRange);
 
     // do a precise movement when very near
     if (approaching_ladder) {
       if (!IsDucking ()) {
         move_speed_ = pev->maxspeed * 0.4f;
       }
+      buttons_.ReleaseDuck ();
 
-      // do not duck while not on ladder
-      if (!IsOnLadder ()) {
-        buttons_.ReleaseDuck ();
+      // the climb node sits over the bot's head here, steering at it circles the foot of the ladder;
+      // walk square into the rungs instead, the look follows the same way, so the bot meets the ladder facing it
+      UpdateLadderNormal ();
+
+      if (!ladder_normal_.empty ()) {
+        dest_origin_ = pev->origin - ladder_normal_ * kLadderApproachRange;
+        dest_origin_.z = path_origin_.z;
+        ladder_approach_ = true;
       }
-      approaching_ladder_timer_.start (0.5f);
     }
 
     if (!IsOnLadder () && IsOnFloor () && !IsDucking ()) {
@@ -3871,6 +3909,33 @@ bool Bot::AdvanceMovement () {
   return true;
 }
 
+void Bot::UpdateLadderNormal () {
+  // the face normal of the ladder the bot is touching, a stale one from the last ladder would steer the climb sideways
+  edict_t *ladder = nullptr;
+
+  game.SearchEntities (pev->origin, 64.0f, [&] (edict_t *e) {
+    if (e->v.classname.str () == "func_ladder") {
+      ladder = e;
+      return EntitySearchResult::Break;
+    }
+    return EntitySearchResult::Continue;
+  });
+
+  if (game.IsNullEntity (ladder)) {
+    ladder_normal_.clear ();
+    return;
+  }
+  Trace::Result tr {};
+  trace.Model (pev->origin, game.GetEntityOrigin (ladder), point_hull, ladder, &tr);
+
+  // a missed face has no normal, normalize2d would invent a unit y one
+  if (tr.fraction >= 1.0f || ystl::fzero (tr.plane_normal.length2d ())) {
+    ladder_normal_.clear ();
+    return;
+  }
+  ladder_normal_ = tr.plane_normal.get2d ().normalize2d ();
+}
+
 void Bot::SetPathOrigin () {
   constexpr int kMaxAlternatives = 5;
 
@@ -3879,8 +3944,9 @@ void Bot::SetPathOrigin () {
       ystl::Vector { pev->angles.x, ystl::wrap_angle (pev->angles.y + rg (-90.0f, 90.0f)), 0.0f }.forward () * rg (0.0f, path_->radius);
   };
 
-  // special handling for ladder nodes only (not all nodes when bot is on ladder)
-  if (IsOnLadder ()) {
+  // special handling for ladder nodes only: an exit node lifted 29 up or pushed off the wall becomes unreachable
+  // once the bot steps off, and crouch exits need to be reached within a few units
+  if (IsOnLadder () && has_flag (path_->flags, NodeFlag::Ladder)) {
     edict_t *ladder = nullptr;
 
     game.SearchEntities (path_origin_, 96.0f, [&] (edict_t *e) {

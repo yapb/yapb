@@ -606,6 +606,7 @@ private:
 
   // set origin for path following
   void SetPathOrigin ();
+  void UpdateLadderNormal ();
 
   // compute desired distance squared for ladder navigation
   float ComputeLadderDesiredDistance ();
@@ -630,6 +631,11 @@ private:
   // check if bot is currently on ladder
   bool IsOnLadder () const {
     return pev->movetype == MOVETYPE_FLY;
+  }
+
+  // on a ladder the only reason to duck is a crouch node level with us, the rest of the way into it is a walk
+  bool IsLadderCrouchExit () const {
+    return has_flag (path_flags_, NodeFlag::Crouch) && ystl::abs (path_origin_.z - pev->origin.z) < kLadderCrouchExit;
   }
 
   // check if teammate collisions should be ignored (semiclip plugin or non-solid self)

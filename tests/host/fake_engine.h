@@ -102,6 +102,9 @@ public:
   void SetTraceHullHook (TraceHook hook) {
     trace_hull_hook_ = hook;
   }
+  void SetTraceModelHook (TraceHook hook) {
+    trace_model_hook_ = hook;
+  }
   void SetPointContentsHook (ContentsHook hook) {
     point_contents_hook_ = hook;
   }
@@ -208,6 +211,7 @@ private:
 
   TraceHook trace_line_hook_ {};
   TraceHook trace_hull_hook_ {};
+  TraceHook trace_model_hook_ {};
   ContentsHook point_contents_hook_ {};
   TextureHook trace_texture_hook_ {};
 
