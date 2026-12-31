@@ -608,6 +608,9 @@ private:
   void SetPathOrigin ();
   void UpdateLadderNormal ();
 
+  // flat run-up point that lines the bot up with the rungs before it walks in
+  ystl::Vector ComputeLadderRunUp () const;
+
   // compute desired distance squared for ladder navigation
   float ComputeLadderDesiredDistance ();
 

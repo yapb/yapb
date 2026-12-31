@@ -302,6 +302,9 @@ protected:
   LiftState lift_state_ {}; // state of lift handling
   LadderDir ladder_dir_ {}; // ladder move direction
   ystl::Vector ladder_normal_ {}; // flat face normal of the ladder being climbed, points toward the climber
+  ystl::Vector ladder_center_ {}; // flat centre of that ladder's box
+  float ladder_half_width_ {}; // half its width along the face
+  float ladder_half_depth_ {}; // half its depth along the normal
   bool ladder_approach_ {}; // walking the last stretch square into a ladder this think
   int rechoice_goal_count_ {}; // multiple failed goals?
 

@@ -512,6 +512,9 @@ struct NavigateHook {
   static ystl::Vector LadderNormal (Bot &bot) {
     return bot.ladder_normal_;
   }
+  static ystl::Vector LadderRunUp (Bot &bot) {
+    return bot.ComputeLadderRunUp ();
+  }
   static ystl::Vector NavLook (Bot &bot) {
     bot.aim_flags_ = AimFlags::Nav;
     bot.SetAimDirection ();
@@ -2439,6 +2442,37 @@ TEST_CASE ("unit/navigate_ladder_strafe") {
   // a face the trace misses leaves no normal
   NavigateHook::LadderNormalUpdate (*bot);
   CHECK (NavigateHook::LadderNormal (*bot).empty ());
+
+  // a tall ladder off to the side is probed at its nearest point at the bot's height, not at its far centre
+  ladder->v.absmin = ystl::Vector (18.0f, 8.0f, -400.0f);
+  ladder->v.absmax = ystl::Vector (22.0f, 40.0f, 0.0f);
+  static ystl::Vector probe_end {};
+  engine.SetTraceModelHook ([] (const float *v1, const float *v2, int no_monsters, edict_t *skip, TraceResult *out) {
+    testhost::FakeEngine::TraceNoHit (v1, v2, no_monsters, skip, out);
+    probe_end = ystl::Vector (v2[0], v2[1], v2[2]);
+    out->flFraction = 0.5f;
+    out->vecPlaneNormal = ystl::Vector (-1.0f, 0.0f, 0.0f);
+  });
+  engine.AdvanceTime (0.2f);
+  NavigateHook::LadderNormalUpdate (*bot);
+  CHECK (probe_end.x == 20.0f);
+  CHECK (probe_end.y == 12.0f);
+  CHECK (probe_end.z == ystl::min (bot->pev->origin.z, -4.0f));
+  CHECK (NavigateHook::LadderNormal (*bot).x == -1.0f);
+
+  // off to the side the run-up first goes to the spot in front of the rungs, short of touching the face
+  const ystl::Vector line_up = NavigateHook::LadderRunUp (*bot);
+  CHECK (line_up.x == -5.0f);
+  CHECK (line_up.y == 24.0f);
+
+  // lined up, it walks square in and trims the last few units sideways
+  const ystl::Vector saved_origin = bot->pev->origin;
+  bot->pev->origin = ystl::Vector (-30.0f, 26.0f, saved_origin.z);
+  const ystl::Vector walk_in = NavigateHook::LadderRunUp (*bot);
+  CHECK (walk_in.x == 34.0f);
+  CHECK (walk_in.y == 24.0f);
+  bot->pev->origin = saved_origin;
+  engine.SetTraceModelHook (nullptr);
   engfuncs.pfnRemoveEntity (ladder);
 
   // ducking on a ladder climbs at a third of the speed, it is dropped...

@@ -1965,12 +1965,31 @@ bool Bot::UpdateNavigation () {
       }
       buttons_.ReleaseDuck ();
 
+      // only a climb up has its node over the bot's head; from a ledge going down the face points back at the ledge,
+      // so "into the rungs" is into the wall, and walking to the top node is right as it is
+      auto climbs_up = [&] () -> bool {
+        if (path_origin_.z > pev->origin.z + kLadderClimbRise) {
+          return true;
+        }
+
+        if (!path_walk_.HasNext ()) {
+          return false;
+        }
+        const int next = path_walk_.Next ();
+        return graph.Exists (next) && has_flag (graph[next].flags, NodeFlag::Ladder) && graph[next].origin.z > path_origin_.z + kLadderClimbRise;
+      };
+
       // the climb node sits over the bot's head here, steering at it circles the foot of the ladder;
       // walk square into the rungs instead, the look follows the same way, so the bot meets the ladder facing it
-      UpdateLadderNormal ();
+      if (climbs_up ()) {
+        UpdateLadderNormal ();
+      }
+      else {
+        ladder_normal_.clear ();
+      }
 
       if (!ladder_normal_.empty ()) {
-        dest_origin_ = pev->origin - ladder_normal_ * kLadderApproachRange;
+        dest_origin_ = ComputeLadderRunUp ();
         dest_origin_.z = path_origin_.z;
         ladder_approach_ = true;
       }
@@ -3931,8 +3950,45 @@ void Bot::UpdateLadderNormal () {
     ladder_normal_.clear ();
     return;
   }
+  const auto &mins = ladder->v.absmin;
+  const auto &maxs = ladder->v.absmax;
+
+  // the engine pads absmin/absmax by a unit, so a point one unit in sits on the face and the trace misses; go up to 4 units in
+  auto inside = [] (float v, float lo, float hi) {
+    const float inset = ystl::min (4.0f, (hi - lo) * 0.5f);
+    return ystl::clamp (v, lo + inset, hi - inset);
+  };
+  const ystl::Vector center = game.GetEntityOrigin (ladder);
   Trace::Result tr {};
-  trace.Model (pev->origin, game.GetEntityOrigin (ladder), point_hull, ladder, &tr);
+
+  // a ladder is thin across its rungs: probe straight along that axis from in line with the ladder at the bot's height,
+  // so a bot off to the side or far below the centre still finds the rung face, not an end face
+  if (maxs.z > mins.z) {
+    const float span_x = maxs.x - mins.x;
+    const float span_y = maxs.y - mins.y;
+
+    ystl::Vector start { pev->origin.x, pev->origin.y, inside (pev->origin.z, mins.z, maxs.z) };
+    ystl::Vector end = start;
+
+    if (span_x < span_y * 0.5f) {
+      start.y = end.y = inside (pev->origin.y, mins.y, maxs.y);
+      end.x = center.x;
+    }
+    else if (span_y < span_x * 0.5f) {
+      start.x = end.x = inside (pev->origin.x, mins.x, maxs.x);
+      end.y = center.y;
+    }
+
+    if (end.distance_sq2d (start) > 1.0f) {
+      trace.Model (start, end, point_hull, ladder, &tr);
+    }
+  }
+
+  // a squarish box (a turned ladder) or a probe from inside it: the engine's own trace to the centre
+  if (tr.fraction >= 1.0f || ystl::fzero (tr.plane_normal.length2d ())) {
+    tr = {};
+    trace.Model (pev->origin, center, point_hull, ladder, &tr);
+  }
 
   // a missed face has no normal, normalize2d would invent a unit y one
   if (tr.fraction >= 1.0f || ystl::fzero (tr.plane_normal.length2d ())) {
@@ -3940,6 +3996,34 @@ void Bot::UpdateLadderNormal () {
     return;
   }
   ladder_normal_ = tr.plane_normal.get2d ().normalize2d ();
+
+  // the box is padded by a unit each side, drop it so a thin ladder keeps its real size
+  const float size_x = ystl::max (0.0f, maxs.x - mins.x - 2.0f);
+  const float size_y = ystl::max (0.0f, maxs.y - mins.y - 2.0f);
+  const float nx = ystl::abs (ladder_normal_.x);
+  const float ny = ystl::abs (ladder_normal_.y);
+
+  ladder_center_ = ystl::Vector { (mins.x + maxs.x) * 0.5f, (mins.y + maxs.y) * 0.5f, 0.0f };
+  ladder_half_width_ = (ny * size_x + nx * size_y) * 0.5f;
+  ladder_half_depth_ = (nx * size_x + ny * size_y) * 0.5f;
+}
+
+ystl::Vector Bot::ComputeLadderRunUp () const {
+  // the engine lets a hull climb while only its edge overlaps the ladder, and a ladder through a floor hole
+  // then hits the hole's rim, so line up with the rungs first and walk in square only once lined up
+  constexpr float kHullHalfWidth = 16.0f;
+
+  const ystl::Vector tangent { -ladder_normal_.y, ladder_normal_.x, 0.0f };
+  const ystl::Vector offset = (pev->origin - ladder_center_).get2d ();
+
+  const float lateral = offset.dot (tangent);
+  const float slack = ystl::max (0.0f, ladder_half_width_ - kHullHalfWidth);
+  const float miss = lateral - ystl::clamp (lateral, -slack, slack);
+
+  if (ystl::abs (miss) <= kLadderLineUpSlack) {
+    return pev->origin.get2d () - tangent * miss - ladder_normal_ * kLadderApproachRange;
+  }
+  return ladder_center_ + tangent * (lateral - miss) + ladder_normal_ * (ladder_half_depth_ + kLadderLineUpStandoff);
 }
 
 void Bot::SetPathOrigin () {
