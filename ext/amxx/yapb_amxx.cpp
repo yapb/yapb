@@ -51,6 +51,22 @@ bool AmxxCore::Bind (PFN_REQ_FNPTR request) {
 
 namespace {
 
+// a script argument that was not passed reads as zero instead of past the AMX param block
+cell GetParam (const cell *params, int index) noexcept {
+  if (!params) {
+    return 0;
+  }
+  if (index == 0) {
+    return params[0];
+  }
+  const cell bytes = params[0];
+
+  if (index < 0 || bytes <= 0 || static_cast<size_t> (index) * sizeof (cell) > static_cast<size_t> (bytes)) {
+    return 0;
+  }
+  return params[index];
+}
+
 /**
  * Gets the bot api version, packed as major << 16 | minor.
  *
@@ -78,7 +94,7 @@ cell AMX_NATIVE_CALL yb_get_bot_version (AMX *amx, cell *params) {
   if (!api) {
     return 0;
   }
-  return amxx.SetAmxString (amx, params[1], api->GetBotVersion (), params[2]);
+  return amxx.SetAmxString (amx, GetParam (params, 1), api->GetBotVersion (), GetParam (params, 2));
 }
 
 /**
@@ -121,7 +137,7 @@ cell AMX_NATIVE_CALL yb_add_bot (AMX *amx, cell *params) {
   if (!api) {
     return 0;
   }
-  return api->AddBot ("", params[1], params[2], params[3]) ? 1 : 0;
+  return api->AddBot ("", GetParam (params, 1), GetParam (params, 2), GetParam (params, 3)) ? 1 : 0;
 }
 
 /**
@@ -135,7 +151,7 @@ cell AMX_NATIVE_CALL yb_add_bot (AMX *amx, cell *params) {
 cell AMX_NATIVE_CALL yb_is_user_bot (AMX *amx, cell *params) {
   auto api = yapb.Api ();
 
-  return api && api->IsBot (params[1]) ? 1 : 0;
+  return api && api->IsBot (GetParam (params, 1)) ? 1 : 0;
 }
 
 /**
@@ -153,12 +169,12 @@ cell AMX_NATIVE_CALL yb_get_bot_origin (AMX *amx, cell *params) {
   if (!api) {
     return 0;
   }
-  auto result = api->GetBotOrigin (params[1]);
+  auto result = api->GetBotOrigin (GetParam (params, 1));
 
   if (!result) {
     return 0;
   }
-  amxx.WriteVector (amx, params[2], result);
+  amxx.WriteVector (amx, GetParam (params, 2), result);
 
   return 1;
 }
@@ -174,7 +190,7 @@ cell AMX_NATIVE_CALL yb_get_bot_origin (AMX *amx, cell *params) {
 cell AMX_NATIVE_CALL yb_get_bot_weapon (AMX *amx, cell *params) {
   auto api = yapb.Api ();
 
-  return api ? api->GetBotWeapon (params[1]) : 0;
+  return api ? api->GetBotWeapon (GetParam (params, 1)) : 0;
 }
 
 /**
@@ -189,7 +205,7 @@ cell AMX_NATIVE_CALL yb_get_bot_weapon (AMX *amx, cell *params) {
 cell AMX_NATIVE_CALL yb_get_bot_ammo (AMX *amx, cell *params) {
   auto api = yapb.Api ();
 
-  return api ? api->GetBotAmmo (params[1], params[2]) : 0;
+  return api ? api->GetBotAmmo (GetParam (params, 1), GetParam (params, 2)) : 0;
 }
 
 /**
@@ -203,7 +219,7 @@ cell AMX_NATIVE_CALL yb_get_bot_ammo (AMX *amx, cell *params) {
 cell AMX_NATIVE_CALL yb_get_bot_ammo_in_clip (AMX *amx, cell *params) {
   auto api = yapb.Api ();
 
-  return api ? api->GetBotAmmoInClip (params[1]) : 0;
+  return api ? api->GetBotAmmoInClip (GetParam (params, 1)) : 0;
 }
 
 /**
@@ -217,7 +233,7 @@ cell AMX_NATIVE_CALL yb_get_bot_ammo_in_clip (AMX *amx, cell *params) {
 cell AMX_NATIVE_CALL yb_get_bot_ping (AMX *amx, cell *params) {
   auto api = yapb.Api ();
 
-  return api ? api->GetBotPing (params[1]) : 0;
+  return api ? api->GetBotPing (GetParam (params, 1)) : 0;
 }
 
 /**
@@ -231,7 +247,7 @@ cell AMX_NATIVE_CALL yb_get_bot_ping (AMX *amx, cell *params) {
 cell AMX_NATIVE_CALL yb_get_bot_difficulty (AMX *amx, cell *params) {
   auto api = yapb.Api ();
 
-  return api ? api->GetBotDifficulty (params[1]) : -1;
+  return api ? api->GetBotDifficulty (GetParam (params, 1)) : -1;
 }
 
 /**
@@ -246,7 +262,7 @@ cell AMX_NATIVE_CALL yb_get_bot_difficulty (AMX *amx, cell *params) {
 cell AMX_NATIVE_CALL yb_set_bot_difficulty (AMX *amx, cell *params) {
   auto api = yapb.Api ();
 
-  return api && api->SetBotDifficulty (params[1], params[2]) ? 1 : 0;
+  return api && api->SetBotDifficulty (GetParam (params, 1), GetParam (params, 2)) ? 1 : 0;
 }
 
 /**
@@ -260,7 +276,7 @@ cell AMX_NATIVE_CALL yb_set_bot_difficulty (AMX *amx, cell *params) {
 cell AMX_NATIVE_CALL yb_get_bot_personality (AMX *amx, cell *params) {
   auto api = yapb.Api ();
 
-  return api ? api->GetBotPersonality (params[1]) : -1;
+  return api ? api->GetBotPersonality (GetParam (params, 1)) : -1;
 }
 
 /**
@@ -274,7 +290,7 @@ cell AMX_NATIVE_CALL yb_get_bot_personality (AMX *amx, cell *params) {
 cell AMX_NATIVE_CALL yb_get_bot_task (AMX *amx, cell *params) {
   auto api = yapb.Api ();
 
-  return api ? api->GetBotTask (params[1]) : 20;
+  return api ? api->GetBotTask (GetParam (params, 1)) : 20;
 }
 
 /**
@@ -288,7 +304,7 @@ cell AMX_NATIVE_CALL yb_get_bot_task (AMX *amx, cell *params) {
 cell AMX_NATIVE_CALL yb_get_bot_task_data (AMX *amx, cell *params) {
   auto api = yapb.Api ();
 
-  return api ? api->GetBotTaskData (params[1]) : -1;
+  return api ? api->GetBotTaskData (GetParam (params, 1)) : -1;
 }
 
 /**
@@ -302,7 +318,7 @@ cell AMX_NATIVE_CALL yb_get_bot_task_data (AMX *amx, cell *params) {
 cell AMX_NATIVE_CALL yb_get_bot_node (AMX *amx, cell *params) {
   auto api = yapb.Api ();
 
-  return api ? api->GetCurrentNodeId (params[1]) : -1;
+  return api ? api->GetCurrentNodeId (GetParam (params, 1)) : -1;
 }
 
 /**
@@ -316,7 +332,7 @@ cell AMX_NATIVE_CALL yb_get_bot_node (AMX *amx, cell *params) {
 cell AMX_NATIVE_CALL yb_get_bot_goal (AMX *amx, cell *params) {
   auto api = yapb.Api ();
 
-  return api ? api->GetBotGoal (params[1]) : -1;
+  return api ? api->GetBotGoal (GetParam (params, 1)) : -1;
 }
 
 /**
@@ -331,10 +347,10 @@ cell AMX_NATIVE_CALL yb_get_bot_goal (AMX *amx, cell *params) {
 cell AMX_NATIVE_CALL yb_set_bot_goal_node (AMX *amx, cell *params) {
   auto api = yapb.Api ();
 
-  if (!api || !api->IsNodeValid (params[2])) {
+  if (!api || !api->IsNodeValid (GetParam (params, 2))) {
     return 0;
   }
-  api->SetBotGoal (params[1], params[2]);
+  api->SetBotGoal (GetParam (params, 1), GetParam (params, 2));
 
   return 1;
 }
@@ -355,8 +371,8 @@ cell AMX_NATIVE_CALL yb_set_bot_goal_origin (AMX *amx, cell *params) {
     return 0;
   }
   float origin[3] {};
-  amxx.ReadVector (amx, params[2], origin);
-  api->SetBotGoalOrigin (params[1], origin);
+  amxx.ReadVector (amx, GetParam (params, 2), origin);
+  api->SetBotGoalOrigin (GetParam (params, 1), origin);
 
   return 1;
 }
@@ -372,7 +388,7 @@ cell AMX_NATIVE_CALL yb_set_bot_goal_origin (AMX *amx, cell *params) {
 cell AMX_NATIVE_CALL yb_get_bot_path_length (AMX *amx, cell *params) {
   auto api = yapb.Api ();
 
-  return api ? api->GetBotPathLength (params[1]) : 0;
+  return api ? api->GetBotPathLength (GetParam (params, 1)) : 0;
 }
 
 /**
@@ -387,7 +403,7 @@ cell AMX_NATIVE_CALL yb_get_bot_path_length (AMX *amx, cell *params) {
 cell AMX_NATIVE_CALL yb_get_bot_path_node (AMX *amx, cell *params) {
   auto api = yapb.Api ();
 
-  return api ? api->GetBotPathNode (params[1], params[2]) : -1;
+  return api ? api->GetBotPathNode (GetParam (params, 1), GetParam (params, 2)) : -1;
 }
 
 /**
@@ -401,7 +417,7 @@ cell AMX_NATIVE_CALL yb_get_bot_path_node (AMX *amx, cell *params) {
 cell AMX_NATIVE_CALL yb_is_bot_stuck (AMX *amx, cell *params) {
   auto api = yapb.Api ();
 
-  return api && api->IsBotStuck (params[1]) ? 1 : 0;
+  return api && api->IsBotStuck (GetParam (params, 1)) ? 1 : 0;
 }
 
 /**
@@ -415,7 +431,7 @@ cell AMX_NATIVE_CALL yb_is_bot_stuck (AMX *amx, cell *params) {
 cell AMX_NATIVE_CALL yb_get_bot_stuck_time (AMX *amx, cell *params) {
   auto api = yapb.Api ();
 
-  return amxx.RealToCell (api ? api->GetBotStuckTime (params[1]) : 0.0f);
+  return amxx.RealToCell (api ? api->GetBotStuckTime (GetParam (params, 1)) : 0.0f);
 }
 
 /**
@@ -429,7 +445,7 @@ cell AMX_NATIVE_CALL yb_get_bot_stuck_time (AMX *amx, cell *params) {
 cell AMX_NATIVE_CALL yb_is_bot_camping (AMX *amx, cell *params) {
   auto api = yapb.Api ();
 
-  return api && api->IsBotCamping (params[1]) ? 1 : 0;
+  return api && api->IsBotCamping (GetParam (params, 1)) ? 1 : 0;
 }
 
 /**
@@ -447,7 +463,7 @@ cell AMX_NATIVE_CALL yb_set_bot_movement (AMX *amx, cell *params) {
   if (!api) {
     return 0;
   }
-  api->SetBotMovement (params[1], params[2] != 0);
+  api->SetBotMovement (GetParam (params, 1), GetParam (params, 2) != 0);
 
   return 1;
 }
@@ -463,7 +479,7 @@ cell AMX_NATIVE_CALL yb_set_bot_movement (AMX *amx, cell *params) {
 cell AMX_NATIVE_CALL yb_is_bot_movement (AMX *amx, cell *params) {
   auto api = yapb.Api ();
 
-  return api && api->IsBotMovement (params[1]) ? 1 : 0;
+  return api && api->IsBotMovement (GetParam (params, 1)) ? 1 : 0;
 }
 
 /**
@@ -481,7 +497,7 @@ cell AMX_NATIVE_CALL yb_set_bot_simulation (AMX *amx, cell *params) {
   if (!api) {
     return 0;
   }
-  return api->SetBotSimulation (params[1], params[2] != 0) ? 1 : 0;
+  return api->SetBotSimulation (GetParam (params, 1), GetParam (params, 2) != 0) ? 1 : 0;
 }
 
 /**
@@ -495,7 +511,7 @@ cell AMX_NATIVE_CALL yb_set_bot_simulation (AMX *amx, cell *params) {
 cell AMX_NATIVE_CALL yb_is_bot_simulating (AMX *amx, cell *params) {
   auto api = yapb.Api ();
 
-  return api && api->IsBotSimulating (params[1]) ? 1 : 0;
+  return api && api->IsBotSimulating (GetParam (params, 1)) ? 1 : 0;
 }
 
 /**
@@ -509,7 +525,7 @@ cell AMX_NATIVE_CALL yb_is_bot_simulating (AMX *amx, cell *params) {
 cell AMX_NATIVE_CALL yb_is_bot_alive (AMX *amx, cell *params) {
   auto api = yapb.Api ();
 
-  return api && api->IsBotAlive (params[1]) ? 1 : 0;
+  return api && api->IsBotAlive (GetParam (params, 1)) ? 1 : 0;
 }
 
 /**
@@ -523,7 +539,7 @@ cell AMX_NATIVE_CALL yb_is_bot_alive (AMX *amx, cell *params) {
 cell AMX_NATIVE_CALL yb_is_bot_stale (AMX *amx, cell *params) {
   auto api = yapb.Api ();
 
-  return api && api->IsBotStale (params[1]) ? 1 : 0;
+  return api && api->IsBotStale (GetParam (params, 1)) ? 1 : 0;
 }
 
 /**
@@ -542,7 +558,7 @@ cell AMX_NATIVE_CALL yb_kick_bot (AMX *amx, cell *params) {
   if (!api) {
     return 0;
   }
-  return api->KickBot (params[1], params[2] != 0, params[3] != 0) ? 1 : 0;
+  return api->KickBot (GetParam (params, 1), GetParam (params, 2) != 0, GetParam (params, 3) != 0) ? 1 : 0;
 }
 
 /**
@@ -557,7 +573,7 @@ cell AMX_NATIVE_CALL yb_kick_bot (AMX *amx, cell *params) {
 cell AMX_NATIVE_CALL yb_set_bot_personality (AMX *amx, cell *params) {
   auto api = yapb.Api ();
 
-  return api && api->SetBotPersonality (params[1], params[2]) ? 1 : 0;
+  return api && api->SetBotPersonality (GetParam (params, 1), GetParam (params, 2)) ? 1 : 0;
 }
 
 /**
@@ -576,7 +592,7 @@ cell AMX_NATIVE_CALL yb_get_bot_weapon_name (AMX *amx, cell *params) {
   if (!api) {
     return 0;
   }
-  return amxx.SetAmxString (amx, params[2], api->GetBotWeaponName (params[1]), params[3]) > 0 ? 1 : 0;
+  return amxx.SetAmxString (amx, GetParam (params, 2), api->GetBotWeaponName (GetParam (params, 1)), GetParam (params, 3)) > 0 ? 1 : 0;
 }
 
 /**
@@ -602,7 +618,7 @@ cell AMX_NATIVE_CALL yb_get_quota (AMX *amx, cell *params) {
 cell AMX_NATIVE_CALL yb_set_quota (AMX *amx, cell *params) {
   auto api = yapb.Api ();
 
-  return api && api->SetQuota (params[1]) ? 1 : 0;
+  return api && api->SetQuota (GetParam (params, 1)) ? 1 : 0;
 }
 
 /**
@@ -620,12 +636,12 @@ cell AMX_NATIVE_CALL yb_get_bot_look_at (AMX *amx, cell *params) {
   if (!api) {
     return 0;
   }
-  auto result = api->GetBotLookAt (params[1]);
+  auto result = api->GetBotLookAt (GetParam (params, 1));
 
   if (!result) {
     return 0;
   }
-  amxx.WriteVector (amx, params[2], result);
+  amxx.WriteVector (amx, GetParam (params, 2), result);
 
   return 1;
 }
@@ -646,8 +662,8 @@ cell AMX_NATIVE_CALL yb_set_bot_look_at (AMX *amx, cell *params) {
     return 0;
   }
   float origin[3] {};
-  amxx.ReadVector (amx, params[2], origin);
-  api->SetBotLookAt (params[1], origin);
+  amxx.ReadVector (amx, GetParam (params, 2), origin);
+  api->SetBotLookAt (GetParam (params, 1), origin);
 
   return 1;
 }
@@ -663,7 +679,7 @@ cell AMX_NATIVE_CALL yb_set_bot_look_at (AMX *amx, cell *params) {
 cell AMX_NATIVE_CALL yb_get_bot_enemy (AMX *amx, cell *params) {
   auto api = yapb.Api ();
 
-  return api ? api->GetBotEnemy (params[1]) : 0;
+  return api ? api->GetBotEnemy (GetParam (params, 1)) : 0;
 }
 
 /**
@@ -677,7 +693,7 @@ cell AMX_NATIVE_CALL yb_get_bot_enemy (AMX *amx, cell *params) {
 cell AMX_NATIVE_CALL yb_get_bot_last_enemy (AMX *amx, cell *params) {
   auto api = yapb.Api ();
 
-  return api ? api->GetBotLastEnemy (params[1]) : 0;
+  return api ? api->GetBotLastEnemy (GetParam (params, 1)) : 0;
 }
 
 /**
@@ -691,7 +707,7 @@ cell AMX_NATIVE_CALL yb_get_bot_last_enemy (AMX *amx, cell *params) {
 cell AMX_NATIVE_CALL yb_get_bot_last_victim (AMX *amx, cell *params) {
   auto api = yapb.Api ();
 
-  return api ? api->GetBotLastVictim (params[1]) : 0;
+  return api ? api->GetBotLastVictim (GetParam (params, 1)) : 0;
 }
 
 /**
@@ -705,7 +721,7 @@ cell AMX_NATIVE_CALL yb_get_bot_last_victim (AMX *amx, cell *params) {
 cell AMX_NATIVE_CALL yb_is_bot_enemy_reachable (AMX *amx, cell *params) {
   auto api = yapb.Api ();
 
-  return api && api->IsBotEnemyReachable (params[1]) ? 1 : 0;
+  return api && api->IsBotEnemyReachable (GetParam (params, 1)) ? 1 : 0;
 }
 
 /**
@@ -723,12 +739,12 @@ cell AMX_NATIVE_CALL yb_get_bot_last_enemy_origin (AMX *amx, cell *params) {
   if (!api) {
     return 0;
   }
-  auto result = api->GetBotLastEnemyOrigin (params[1]);
+  auto result = api->GetBotLastEnemyOrigin (GetParam (params, 1));
 
   if (!result) {
     return 0;
   }
-  amxx.WriteVector (amx, params[2], result);
+  amxx.WriteVector (amx, GetParam (params, 2), result);
 
   return 1;
 }
@@ -768,7 +784,7 @@ cell AMX_NATIVE_CALL yb_get_node_count (AMX *amx, cell *params) {
 cell AMX_NATIVE_CALL yb_is_node_valid (AMX *amx, cell *params) {
   auto api = yapb.Api ();
 
-  return api && api->IsNodeValid (params[1]) ? 1 : 0;
+  return api && api->IsNodeValid (GetParam (params, 1)) ? 1 : 0;
 }
 
 /**
@@ -782,7 +798,7 @@ cell AMX_NATIVE_CALL yb_is_node_valid (AMX *amx, cell *params) {
 cell AMX_NATIVE_CALL yb_get_node_flags (AMX *amx, cell *params) {
   auto api = yapb.Api ();
 
-  return api ? api->GetNodeFlags (params[1]) : 0;
+  return api ? api->GetNodeFlags (GetParam (params, 1)) : 0;
 }
 
 /**
@@ -800,12 +816,12 @@ cell AMX_NATIVE_CALL yb_get_node_origin (AMX *amx, cell *params) {
   if (!api) {
     return 0;
   }
-  auto result = api->GetNodeOrigin (params[1]);
+  auto result = api->GetNodeOrigin (GetParam (params, 1));
 
   if (!result) {
     return 0;
   }
-  amxx.WriteVector (amx, params[2], result);
+  amxx.WriteVector (amx, GetParam (params, 2), result);
 
   return 1;
 }
@@ -825,7 +841,7 @@ cell AMX_NATIVE_CALL yb_get_nearest_node (AMX *amx, cell *params) {
     return -1;
   }
   float origin[3] {};
-  amxx.ReadVector (amx, params[1], origin);
+  amxx.ReadVector (amx, GetParam (params, 1), origin);
 
   return api->GetNearestNode (origin);
 }
@@ -846,9 +862,9 @@ cell AMX_NATIVE_CALL yb_find_nearest_node (AMX *amx, cell *params) {
     return -1;
   }
   float origin[3] {};
-  amxx.ReadVector (amx, params[1], origin);
+  amxx.ReadVector (amx, GetParam (params, 1), origin);
 
-  return api->FindNearestNode (origin, amxx.CellToReal (params[2]));
+  return api->FindNearestNode (origin, amxx.CellToReal (GetParam (params, 2)));
 }
 
 /**
@@ -867,9 +883,9 @@ cell AMX_NATIVE_CALL yb_find_farest_node (AMX *amx, cell *params) {
     return -1;
   }
   float origin[3] {};
-  amxx.ReadVector (amx, params[1], origin);
+  amxx.ReadVector (amx, GetParam (params, 1), origin);
 
-  return api->FindFarestNode (origin, amxx.CellToReal (params[2]));
+  return api->FindFarestNode (origin, amxx.CellToReal (GetParam (params, 2)));
 }
 
 /**
@@ -888,9 +904,9 @@ cell AMX_NATIVE_CALL yb_find_nearest_node_in_radius (AMX *amx, cell *params) {
     return -1;
   }
   float origin[3] {};
-  amxx.ReadVector (amx, params[1], origin);
+  amxx.ReadVector (amx, GetParam (params, 1), origin);
 
-  return api->FindNearestNodeInRadius (origin, amxx.CellToReal (params[2]));
+  return api->FindNearestNodeInRadius (origin, amxx.CellToReal (GetParam (params, 2)));
 }
 
 /**
@@ -905,7 +921,7 @@ cell AMX_NATIVE_CALL yb_find_nearest_node_in_radius (AMX *amx, cell *params) {
 cell AMX_NATIVE_CALL yb_get_node_distance (AMX *amx, cell *params) {
   auto api = yapb.Api ();
 
-  return amxx.RealToCell (api ? api->GetNodeDistance (params[1], params[2]) : -1.0f);
+  return amxx.RealToCell (api ? api->GetNodeDistance (GetParam (params, 1), GetParam (params, 2)) : -1.0f);
 }
 
 /**
@@ -920,7 +936,7 @@ cell AMX_NATIVE_CALL yb_get_node_distance (AMX *amx, cell *params) {
 cell AMX_NATIVE_CALL yb_is_node_reachable (AMX *amx, cell *params) {
   auto api = yapb.Api ();
 
-  return api && api->IsNodeReachable (params[1], params[2]) ? 1 : 0;
+  return api && api->IsNodeReachable (GetParam (params, 1), GetParam (params, 2)) ? 1 : 0;
 }
 
 /**
@@ -934,7 +950,7 @@ cell AMX_NATIVE_CALL yb_is_node_reachable (AMX *amx, cell *params) {
 cell AMX_NATIVE_CALL yb_get_node_radius (AMX *amx, cell *params) {
   auto api = yapb.Api ();
 
-  return amxx.RealToCell (api ? api->GetNodeRadius (params[1]) : 0.0f);
+  return amxx.RealToCell (api ? api->GetNodeRadius (GetParam (params, 1)) : 0.0f);
 }
 
 /**
@@ -948,7 +964,7 @@ cell AMX_NATIVE_CALL yb_get_node_radius (AMX *amx, cell *params) {
 cell AMX_NATIVE_CALL yb_get_node_light (AMX *amx, cell *params) {
   auto api = yapb.Api ();
 
-  return amxx.RealToCell (api ? api->GetNodeLight (params[1]) : 0.0f);
+  return amxx.RealToCell (api ? api->GetNodeLight (GetParam (params, 1)) : 0.0f);
 }
 
 /**
@@ -962,7 +978,7 @@ cell AMX_NATIVE_CALL yb_get_node_light (AMX *amx, cell *params) {
 cell AMX_NATIVE_CALL yb_get_node_link_count (AMX *amx, cell *params) {
   auto api = yapb.Api ();
 
-  return api ? api->GetNodeLinkCount (params[1]) : 0;
+  return api ? api->GetNodeLinkCount (GetParam (params, 1)) : 0;
 }
 
 /**
@@ -977,7 +993,7 @@ cell AMX_NATIVE_CALL yb_get_node_link_count (AMX *amx, cell *params) {
 cell AMX_NATIVE_CALL yb_get_node_link (AMX *amx, cell *params) {
   auto api = yapb.Api ();
 
-  return api ? api->GetNodeLink (params[1], params[2]) : -1;
+  return api ? api->GetNodeLink (GetParam (params, 1), GetParam (params, 2)) : -1;
 }
 
 /**
@@ -992,7 +1008,7 @@ cell AMX_NATIVE_CALL yb_get_node_link (AMX *amx, cell *params) {
 cell AMX_NATIVE_CALL yb_get_node_link_flags (AMX *amx, cell *params) {
   auto api = yapb.Api ();
 
-  return api ? api->GetNodeLinkFlags (params[1], params[2]) : 0;
+  return api ? api->GetNodeLinkFlags (GetParam (params, 1), GetParam (params, 2)) : 0;
 }
 
 /**
@@ -1006,7 +1022,7 @@ cell AMX_NATIVE_CALL yb_get_node_link_flags (AMX *amx, cell *params) {
 cell AMX_NATIVE_CALL yb_get_random_node (AMX *amx, cell *params) {
   auto api = yapb.Api ();
 
-  return api ? api->GetRandomNode (params[1]) : -1;
+  return api ? api->GetRandomNode (GetParam (params, 1)) : -1;
 }
 
 /**
@@ -1024,7 +1040,7 @@ cell AMX_NATIVE_CALL yb_get_graph_author (AMX *amx, cell *params) {
   if (!api) {
     return 0;
   }
-  return amxx.SetAmxString (amx, params[1], api->GetGraphAuthor (), params[2]);
+  return amxx.SetAmxString (amx, GetParam (params, 1), api->GetGraphAuthor (), GetParam (params, 2));
 }
 
 /**
@@ -1042,7 +1058,7 @@ cell AMX_NATIVE_CALL yb_get_graph_modified (AMX *amx, cell *params) {
   if (!api) {
     return 0;
   }
-  return amxx.SetAmxString (amx, params[1], api->GetGraphModified (), params[2]);
+  return amxx.SetAmxString (amx, GetParam (params, 1), api->GetGraphModified (), GetParam (params, 2));
 }
 
 /**
@@ -1064,16 +1080,16 @@ cell AMX_NATIVE_CALL yb_bot_say (AMX *amx, cell *params) {
   }
 
   int length = 0;
-  auto message = amxx.GetAmxString (amx, params[2], 2, length);
+  auto message = amxx.GetAmxString (amx, GetParam (params, 2), 2, length);
 
   if (!message || length <= 0) {
     return 0;
   }
 
-  const bool team_only = params[0] >= 3 ? params[3] != 0 : false;
-  const bool force = params[0] >= 4 ? params[4] != 0 : false;
+  const bool team_only = GetParam (params, 0) >= 3 ? GetParam (params, 3) != 0 : false;
+  const bool force = GetParam (params, 0) >= 4 ? GetParam (params, 4) != 0 : false;
 
-  return api->SendBotChat (params[1], message, team_only, force) ? 1 : 0;
+  return api->SendBotChat (GetParam (params, 1), message, team_only, force) ? 1 : 0;
 }
 
 /**
@@ -1091,7 +1107,7 @@ cell AMX_NATIVE_CALL yb_set_bot_chat (AMX *amx, cell *params) {
   if (!api) {
     return 0;
   }
-  return api->SetBotChatMode (params[1], static_cast<BotChatMode> (params[2])) ? 1 : 0;
+  return api->SetBotChatMode (GetParam (params, 1), static_cast<BotChatMode> (GetParam (params, 2))) ? 1 : 0;
 }
 
 /**
@@ -1108,7 +1124,7 @@ cell AMX_NATIVE_CALL yb_get_bot_chat (AMX *amx, cell *params) {
   if (!api) {
     return ystl::to_underlying (BotChatMode::Invalid);
   }
-  return ystl::to_underlying (api->GetBotChatMode (params[1]));
+  return ystl::to_underlying (api->GetBotChatMode (GetParam (params, 1)));
 }
 
 AMX_NATIVE_INFO bot_natives[] = {

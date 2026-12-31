@@ -9,6 +9,10 @@
 
 namespace bot {
 
+namespace {
+constexpr size_t kMaxStorageFileSize = 128 << 20; // largest data file read into memory
+}
+
 template <typename U, ReservePolicy R> bool Storage::Load (ystl::Array<U, R> &data, ExtenHeader *exten, StorageOption *out_options) {
   auto type = GuessType<U> ();
   ystl::String filename = BuildPath (StorageToBotFile (type.option), true);
@@ -95,6 +99,13 @@ template <typename U, ReservePolicy R> bool Storage::Load (ystl::Array<U, R> &da
     return Error (is_graph, is_debug, file, "Unable to open %s file for reading (filename: '%s').", type.name, filename);
   }
 
+  if (file.size () > kMaxStorageFileSize) {
+    return Error (is_graph, is_debug, file, "%s file is too large (filename: '%s').", type.name, filename);
+  }
+  if (file.size () < sizeof (StorageHeader)) {
+    return Error (is_graph, is_debug, file, "Damaged %s (filename: '%s'). File is truncated.", type.name, filename);
+  }
+
   // file exists, now clear old data before loading new
   data.clear ();
 
@@ -162,9 +173,21 @@ template <typename U, ReservePolicy R> bool Storage::Load (ystl::Array<U, R> &da
   if ((hdr.options & type.option) != type.option) {
     return Error (is_graph, is_debug, file, "Incorrect storage format for %s (filename: '%s').", type.name, filename);
   }
+  if (hdr.compressed < 0 || hdr.uncompressed < 0) {
+    return Error (is_graph, is_debug, file, "Damaged %s (filename: '%s'). Invalid block sizes (got: '%d', '%d').", type.name, filename,
+      hdr.compressed, hdr.uncompressed);
+  }
   const auto compressed_size = static_cast<size_t> (hdr.compressed);
   const auto number_nodes = static_cast<size_t> (hdr.length);
   const auto uncompressed_size = static_cast<size_t> (hdr.uncompressed);
+
+  if (uncompressed_size > static_cast<size_t> (ystl::ULZ::MaxBlockSize)) {
+    return Error (is_graph, is_debug, file, "Damaged %s (filename: '%s'). Uncompressed size is too large (got: '%d', max: '%d').", type.name,
+      filename, hdr.uncompressed, ystl::ULZ::MaxBlockSize);
+  }
+  if (compressed_size > file.size () - sizeof (StorageHeader)) {
+    return Error (is_graph, is_debug, file, "Unable to read ystl::ULZ data for %s (filename: '%s').", type.name, filename);
+  }
 
   ystl::ULZ ulz {};
   ystl::Array<uint8_t, ReservePolicy::Proportional> compressed (compressed_size + sizeof (uint8_t) * ystl::ULZ::Excess);

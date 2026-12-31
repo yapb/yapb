@@ -4030,8 +4030,10 @@ void Bot::SetPathOrigin () {
   constexpr int kMaxAlternatives = 5;
 
   auto set_non_zero_path_origin = [&] () -> void {
-    path_origin_ +=
-      ystl::Vector { pev->angles.x, ystl::wrap_angle (pev->angles.y + rg (-90.0f, 90.0f)), 0.0f }.forward () * rg (0.0f, path_->radius);
+    const float yaw = ystl::wrap_angle (pev->angles.y + rg (-90.0f, 90.0f));
+    const float dist = rg (0.0f, path_->radius);
+
+    path_origin_ += ystl::Vector { pev->angles.x, yaw, 0.0f }.forward () * dist;
   };
 
   // special handling for ladder nodes only: an exit node lifted 29 up or pushed off the wall becomes unreachable

@@ -203,6 +203,17 @@ TEST_CASE ("unit/buying_select") {
   CHECK (!BuyHook::Restricted (*bot, Weapon::AK47));
   CHECK (!BuyHook::RestrictedAmx (*bot, Weapon::AK47));
 
+  // amx restrictions use the equipment table for the defuser and the weapon table for the shield
+  game.AddGameFlag (GameFlags::Metamod);
+  engine.SetCvar ("amx_restrequipammo", "000001");
+  engine.SetCvar ("amx_restrweapons", "00000000000000000000000001");
+  CHECK (BuyHook::RestrictedAmx (*bot, Weapon::Defuser));
+  CHECK (BuyHook::RestrictedAmx (*bot, Weapon::Shield));
+  CHECK (!BuyHook::RestrictedAmx (*bot, static_cast<Weapon> (99)));
+  engine.SetCvar ("amx_restrequipammo", "");
+  engine.SetCvar ("amx_restrweapons", "");
+  game.ClearGameFlag (GameFlags::Metamod);
+
   // ...a listed alias bans exactly that weapon
   const ystl::String ak_alias = util.WeaponIdToAlias (Weapon::AK47);
   cv_restricted_weapons.Set (ak_alias.chars ());
@@ -236,6 +247,10 @@ TEST_CASE ("unit/buying_select") {
   ystl::SmallArray<int> solo {};
   solo.push (7);
   CHECK (BuyHook::PickBest (*bot, solo, 0) == 7);
+
+  // an empty candidate list answers zero instead of reading out of bounds
+  ystl::SmallArray<int> none {};
+  CHECK (BuyHook::PickBest (*bot, none, 0) == 0);
 
   // randomized picks stay inside the candidate set across all flavors
   ystl::SmallArray<int> duo {};
@@ -330,6 +345,14 @@ TEST_CASE ("unit/buying_select") {
 
   bot->money_amount_ = 0;
   CHECK (BuyHook::SelectSecondary (*bot, fx.pref, fx.tab) == nullptr);
+
+  // a short preference list or a pointer past the table is skipped, never indexed
+  ystl::SmallArray<int32_t> bad_pref {};
+  bad_pref.push (99);
+  bad_pref.push (-1);
+  bot->money_amount_ = 3000;
+  CHECK (BuyHook::SelectPrimary (*bot, bad_pref, fx.tab, 0) == nullptr);
+  CHECK (BuyHook::SelectSecondary (*bot, bad_pref, fx.tab) == nullptr);
 
   bots.Destroy ();
 }

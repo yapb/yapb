@@ -36,14 +36,19 @@ bool Bot::IsWeaponRestrictedAmx (Weapon wid) const {
     return false;
   }
 
-  auto check_restriction = [&wid] (ystl::StringRef cvar, const int *data) -> bool {
+  auto check_restriction = [&wid] (ystl::StringRef cvar, const int *data, const size_t data_size) -> bool {
     auto restricted_weapons = game.FindCvar (cvar);
 
     if (restricted_weapons.empty ()) {
       return false;
     }
+    const auto weapon_id = ystl::to_underlying (wid);
+
+    if (weapon_id <= 0 || static_cast<size_t> (weapon_id) > data_size) {
+      return false;
+    }
     // find the weapon index
-    const auto index = data[ystl::to_underlying (wid) - 1];
+    const auto index = data[weapon_id - 1];
 
     // validate index range
     if (index < 0 || index >= static_cast<int> (restricted_weapons.size ())) {
@@ -52,12 +57,15 @@ bool Bot::IsWeaponRestrictedAmx (Weapon wid) const {
     return restricted_weapons[static_cast<size_t> (index)] != '0';
   };
 
-  // check for weapon restrictions
-  if (has_flag (ystl::bit (wid), kPrimaryWeaponMask | kSecondaryWeaponMask | Weapon::Shield)) {
+  // check for weapon restrictions (keep the shift in the positive signed range)
+  const auto weapon_id = ystl::to_underlying (wid);
+
+  if (weapon_id > 0 && weapon_id <= ystl::to_underlying (Weapon::P90) &&
+      has_flag (ystl::bit (wid), kPrimaryWeaponMask | kSecondaryWeaponMask | ystl::bit (Weapon::Shield))) {
     constexpr int kIds[] = { 4, 25, 20, -1, 8, -1, 12, 19, -1, 5, 6, 13, 23, 17, 18, 1, 2, 21, 9, 24, 7, 16, 10, 22, -1, 3, 15, 14, 0, 11 };
 
     // verify restrictions
-    return check_restriction ("amx_restrweapons", kIds);
+    return check_restriction ("amx_restrweapons", kIds, sizeof (kIds) / sizeof (kIds[0]));
   }
 
   // check for equipment restrictions
@@ -66,7 +74,7 @@ bool Bot::IsWeaponRestrictedAmx (Weapon wid) const {
       0, 1, 5 };
 
     // verify restrictions
-    return check_restriction ("amx_restrequipammo", kIds);
+    return check_restriction ("amx_restrequipammo", kIds, sizeof (kIds) / sizeof (kIds[0]));
   }
 }
 
@@ -95,6 +103,9 @@ bool Bot::CanReplaceWeapon () {
 int Bot::PickBestWeapon (ystl::SmallArray<int> &vec, int money_save) const {
   // this function picks best available weapon from random choice with money save
 
+  if (vec.empty ()) {
+    return 0;
+  }
   if (vec.size () < 2) {
     return vec.first ();
   }
@@ -124,13 +135,12 @@ int Bot::PickBestWeapon (ystl::SmallArray<int> &vec, int money_save) const {
       chance = 75;
     }
   }
-  const auto &tab = conf.GetWeapons ();
-
   for (const auto &w : vec) {
-    const auto &weapon = tab[w];
+    const auto *weapon = conf.GetWeaponByIndex (w);
+    const int price = weapon ? weapon->price : 0;
 
     // if we have enough money for weapon, buy it
-    if (weapon.price + money_save < money_amount_ + rg (50, 200) && rg.chance (chance)) {
+    if (price + money_save < money_amount_ + rg (50, 200) && rg.chance (chance)) {
       return w;
     }
   }
@@ -265,9 +275,13 @@ WeaponInfo *Bot::SelectBuyPrimary (const ystl::SmallArray<int32_t> &pref, const 
   const auto disrespect_economics_pct = 100 - cv_economics_disrespect_percent.As<int> ();
 
   for (int i = kNumWeapons - 1; i >= 0 && choices.size () < 4; --i) {
-    const auto selected_weapon = &tab[pref[i]];
+    if (i >= pref.size<int32_t> ()) {
+      continue;
+    }
+    const auto table_index = pref[i];
+    const auto selected_weapon = table_index >= 0 && table_index < tab.size<int32_t> () ? &tab[table_index] : nullptr;
 
-    if (selected_weapon->buy_group == 1) {
+    if (!selected_weapon || selected_weapon->buy_group == 1) {
       continue;
     }
 
@@ -286,13 +300,17 @@ WeaponInfo *Bot::SelectBuyPrimary (const ystl::SmallArray<int32_t> &pref, const 
 
     // check if bot can afford the weapon
     if (selected_weapon->price <= (money_amount_ - money_save)) {
-      choices.emplace (pref[i]);
+      choices.emplace (table_index);
     }
   };
 
   // found a desired weapon?
   if (!choices.empty ()) {
-    return const_cast<WeaponInfo *> (&tab[PickBestWeapon (choices, money_save)]);
+    const auto picked = PickBestWeapon (choices, money_save);
+
+    if (picked >= 0 && picked < tab.size<int32_t> ()) {
+      return const_cast<WeaponInfo *> (&tab[picked]);
+    }
   }
   return nullptr;
 }
@@ -303,9 +321,13 @@ WeaponInfo *Bot::SelectBuySecondary (const ystl::SmallArray<int32_t> &pref, cons
   ystl::SmallArray<int32_t> choices {};
 
   for (int i = kNumWeapons - 1; i >= 0 && choices.size () < 4; --i) {
-    const auto selected_weapon = &tab[pref[i]];
+    if (i >= pref.size<int32_t> ()) {
+      continue;
+    }
+    const auto table_index = pref[i];
+    const auto selected_weapon = table_index >= 0 && table_index < tab.size<int32_t> () ? &tab[table_index] : nullptr;
 
-    if (selected_weapon->buy_group != 1) {
+    if (!selected_weapon || selected_weapon->buy_group != 1) {
       continue;
     }
 
@@ -316,13 +338,17 @@ WeaponInfo *Bot::SelectBuySecondary (const ystl::SmallArray<int32_t> &pref, cons
 
     // check if bot can afford the weapon
     if (selected_weapon->price <= (money_amount_ - rg (100, 200))) {
-      choices.emplace (pref[i]);
+      choices.emplace (table_index);
     }
   }
 
   // found a desired weapon?
   if (!choices.empty ()) {
-    return const_cast<WeaponInfo *> (&tab[PickBestWeapon (choices, rg (100, 200))]);
+    const auto picked = PickBestWeapon (choices, rg (100, 200));
+
+    if (picked >= 0 && picked < tab.size<int32_t> ()) {
+      return const_cast<WeaponInfo *> (&tab[picked]);
+    }
   }
   return nullptr;
 }

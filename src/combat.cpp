@@ -893,13 +893,23 @@ ystl::Vector Bot::GetBodyOffsetError (edict_t *target, float distance) {
     const float hit_error = distance / (ystl::max (0.5f + static_cast<float> (difficulty_), 1.0f) * 1280.0f);
     const auto &maxs = target->v.maxs, &mins = target->v.mins;
 
-    aim_last_error_ = ystl::Vector (rg (mins.x * hit_error, maxs.x * hit_error), rg (mins.y * hit_error, maxs.y * hit_error),
-      rg (mins.z * hit_error * 0.5f, maxs.z * hit_error * 0.5f));
+    // draw z, y, x to keep the MSVC right-to-left argument order explicit
+    const float error_z = rg (mins.z * hit_error * 0.5f, maxs.z * hit_error * 0.5f);
+    const float error_y = rg (mins.y * hit_error, maxs.y * hit_error);
+    const float error_x = rg (mins.x * hit_error, maxs.x * hit_error);
+
+    aim_last_error_ = ystl::Vector (error_x, error_y, error_z);
 
     const auto &aim_error = difficulty_data_->aim_error;
-    aim_last_error_ += ystl::Vector (rg (-aim_error.x, aim_error.x), rg (-aim_error.y, aim_error.y), rg (-aim_error.z, aim_error.z));
+    const float aim_z = rg (-aim_error.z, aim_error.z);
+    const float aim_y = rg (-aim_error.y, aim_error.y);
+    const float aim_x = rg (-aim_error.x, aim_error.x);
 
-    aim_error_timer_.start (rg (0.4f, 0.8f));
+    aim_last_error_ += ystl::Vector (aim_x, aim_y, aim_z);
+
+    const float duration = rg (0.4f, 0.8f);
+
+    aim_error_timer_.start (duration);
   }
   return aim_last_error_;
 }

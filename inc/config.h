@@ -355,7 +355,21 @@ public:
 
   // get's the weapons prop
   WeaponProp &GetWeaponProp (Weapon id) {
-    return weapon_props_[id];
+    const auto index = ystl::to_underlying (id);
+
+    if (index < 0 || static_cast<size_t> (index) >= weapon_props_.size ()) {
+      static WeaponProp invalid {};
+      return invalid;
+    }
+    return weapon_props_[static_cast<size_t> (index)];
+  }
+
+  // get's weapon info by table index
+  const WeaponInfo *GetWeaponByIndex (int32_t index) const {
+    if (index < 0 || index >= weapons_.size<int32_t> ()) {
+      return nullptr;
+    }
+    return &weapons_[static_cast<size_t> (index)];
   }
 
   // get's weapon info by id
@@ -405,17 +419,29 @@ public:
 
   // get's the difficulty level tweaks
   DifficultyData *GetDifficultyTweaks (Difficulty level) {
+    if (level < Difficulty::Noob || level > Difficulty::Expert) {
+      static DifficultyData invalid {};
+      return &invalid;
+    }
     return &difficulty_[level];
   }
 
   // get economics value
   int32_t GetEconLimit (EcoLimit id) {
-    return bot_buy_economy_table_[id];
+    const auto index = ystl::to_underlying (id);
+
+    if (index < 0 || static_cast<size_t> (index) >= bot_buy_economy_table_.size ()) {
+      return 0;
+    }
+    return bot_buy_economy_table_[static_cast<size_t> (index)];
   }
 
   // get's grenade buy percents
   bool ChanceToBuyGrenade (int grenade_type) const {
-    return ystl::rg.chance (grenade_buy_precent_[grenade_type]);
+    if (grenade_type < 0 || static_cast<size_t> (grenade_type) >= grenade_buy_precent_.size ()) {
+      return false;
+    }
+    return ystl::rg.chance (grenade_buy_precent_[static_cast<size_t> (grenade_type)]);
   }
 
   // get's semi-auto fire delays

@@ -666,6 +666,11 @@ TEST_CASE ("unit/config_armory") {
   CHECK (conf.FindWeaponById (Weapon::M4A1).team_as == WeaponTeam::CT); // unknown team keeps the default
   CHECK (conf.GetEconLimit (EcoLimit::PrimaryGreater) == 5000);
   CHECK (conf.GetEconLimit (EcoLimit::ShieldGreater) == 999);
+  CHECK (conf.GetEconLimit (static_cast<EcoLimit> (-1)) == 0);
+  CHECK (conf.GetEconLimit (static_cast<EcoLimit> (99)) == 0);
+  CHECK (conf.GetWeaponProp (static_cast<Weapon> (99)).classname.empty ());
+  const auto *invalid_difficulty = conf.GetDifficultyTweaks (static_cast<Difficulty> (99));
+  CHECK (invalid_difficulty->reaction[0] == 0.0f && invalid_difficulty->reaction[1] == 0.0f);
 
   const auto &delay = conf.GetFireDelay ();
   CHECK (delay.pistol_base > 0.05f && delay.pistol_base < 0.07f);

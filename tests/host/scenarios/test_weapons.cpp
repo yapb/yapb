@@ -2094,6 +2094,7 @@ TEST_CASE ("unit/weapons_ledger") {
   CHECK (WeaponsHook::GetAmmo (*bot, Weapon::AK47) == -1);
   conf.GetWeaponProp (Weapon::AK47).ammo1 = 99;
   CHECK (WeaponsHook::GetAmmo (*bot, Weapon::AK47) == -1);
+  CHECK (WeaponsHook::GetAmmo (*bot, Weapon::Defuser) == -1);
   conf.GetWeaponProp (Weapon::AK47).ammo1 = 1;
 
   // ...famas burst engages close...

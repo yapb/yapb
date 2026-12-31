@@ -1288,7 +1288,9 @@ public:
 public:
   // get ammo in current weapon clip
   int GetAmmoInClip () const {
-    return ammo_in_clip_[current_weapon_];
+    const auto index = ystl::to_underlying (current_weapon_);
+
+    return index >= 0 && index < kMaxWeapons ? ammo_in_clip_[index] : 0;
   }
 
   // check if bot is ducking/crouching

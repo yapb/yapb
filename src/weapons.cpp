@@ -765,19 +765,24 @@ bool Bot::IsWeaponBadAtDistance (int weapon_index, float distance) {
   // check if the pistol beats the primary weapon at this distance
 
   // do not switch weapons when crossing the distance line
-  const auto &tab = conf.GetWeapons ();
-
   if (difficulty_ < Difficulty::Easy || !HasSecondaryWeapon ()) {
     return false;
   }
-  const auto weapon_type = tab[weapon_index].type;
+  const auto *weapon = conf.GetWeaponByIndex (weapon_index);
+
+  if (!weapon) {
+    return false;
+  }
+  const auto weapon_type = weapon->type;
 
   if (weapon_type == WeaponType::Melee || !(weapon_type == WeaponType::Shotgun || weapon_type == WeaponType::Sniper)) {
     return false;
   }
 
   // check is ammo available for secondary weapon (uses index, convert to id for array access)
-  if (ammo_in_clip_[tab[GetBestOwnedPistolIndex ()].id] <= 0) {
+  const auto *pistol = conf.GetWeaponByIndex (GetBestOwnedPistolIndex ());
+
+  if (!pistol || ammo_in_clip_[pistol->id] <= 0) {
     return false;
   }
 
@@ -791,7 +796,7 @@ bool Bot::IsWeaponBadAtDistance (int weapon_index, float distance) {
 
   if (last_weapon_switch_timer_.less_than (k_weapon_switch_delay)) {
     // keep whatever the bot holds right now until cooldown expires
-    return tab[weapon_index].id != current_weapon_;
+    return weapon->id != current_weapon_;
   }
 
   // if already shooting or very close to enemy, don't switch sniper (causes delay, bot dies while switching)
@@ -869,15 +874,16 @@ int Bot::GetBestPrimaryCarriedIndex () {
   int weapon_index = 0;
   int weapons = pev->weapons;
 
-  const auto &tab = conf.GetWeapons ();
-
   // take the shield in account
   if (HasShield ()) {
     weapons |= ystl::bit (Weapon::Shield);
   }
 
   for (int i = 0; i < kNumWeapons; ++i) {
-    if (has_flag (weapons, ystl::bit (tab[pref[i]].id))) {
+    const auto pref_index = i < pref.size<int32_t> () ? pref[i] : 0;
+    const auto *weapon = conf.GetWeaponByIndex (pref_index);
+
+    if (weapon && has_flag (weapons, ystl::bit (weapon->id))) {
       weapon_index = i;
     }
   }
@@ -896,10 +902,11 @@ int Bot::GetBestSecondaryCarriedIndex () {
   if (HasShield ()) {
     weapons |= ystl::bit (Weapon::Shield);
   }
-  const auto &tab = conf.GetWeapons ();
 
   for (int i = 0; i < kNumWeapons; ++i) {
-    const auto id = tab[pref[i]].id;
+    const auto pref_index = i < pref.size<int32_t> () ? pref[i] : 0;
+    const auto *weapon = conf.GetWeaponByIndex (pref_index);
+    const auto id = weapon ? weapon->id : Weapon::Invalid;
 
     if (has_flag (weapons, ystl::bit (id)) && conf.GetWeaponType (id) == WeaponType::Pistol) {
       weapon_index = i;
@@ -944,12 +951,17 @@ bool Bot::RateGroundWeapon (edict_t *ent) {
   int ground_table_index = 0;
 
   const auto &pref = conf.GetWeaponPrefs (personality_);
-  const auto &tab = conf.GetWeapons ();
 
   for (int i = 0; i < kNumWeapons; ++i) {
-    if (ent->v.model.str (9) == tab[pref[i]].model) {
+    if (i >= pref.size<int32_t> ()) {
+      break;
+    }
+    const auto pref_index = pref[i];
+    const auto *weapon = conf.GetWeaponByIndex (pref_index);
+
+    if (weapon && ent->v.model.str (9) == weapon->model) {
       ground_index = i;
-      ground_table_index = pref[i];
+      ground_table_index = pref_index;
       break;
     }
   }
@@ -963,7 +975,10 @@ bool Bot::RateGroundWeapon (edict_t *ent) {
   }
 
   // never re-pick a weapon dropped dry in favor of the current one
-  if (has_flag (dropped_dry_weapons_mask_, ystl::bit (tab[ground_table_index].id))) {
+  const auto *ground_weapon = conf.GetWeaponByIndex (ground_table_index);
+  const auto ground_id = ground_weapon ? ground_weapon->id : Weapon::Invalid;
+
+  if (has_flag (dropped_dry_weapons_mask_, ystl::bit (ground_id))) {
     return false;
   }
 
@@ -997,7 +1012,10 @@ bool Bot::HasAnyWeapons () const {
 }
 
 bool Bot::IsLowOnAmmo (const Weapon id, const float factor) const {
-  return static_cast<float> (ammo_in_clip_[id]) < static_cast<float> (conf.FindWeaponById (id).max_clip) * factor;
+  const auto index = ystl::to_underlying (id);
+  const auto clip = index >= 0 && index < kMaxWeapons ? ammo_in_clip_[index] : 0;
+
+  return static_cast<float> (clip) < static_cast<float> (conf.FindWeaponById (id).max_clip) * factor;
 }
 
 bool Bot::HasAnyAmmoInClip () {
@@ -1301,17 +1319,25 @@ int Bot::GetAmmo () const {
 }
 
 int Bot::GetAmmo (Weapon id) const {
+  const auto index = ystl::to_underlying (id);
+
+  if (index < 0 || index >= kMaxWeapons) {
+    return -1;
+  }
   const auto &prop = conf.GetWeaponProp (id);
 
-  if (prop.ammo1 == -1 || prop.ammo1 > kMaxWeapons - 1) {
+  if (prop.ammo1 < 0 || prop.ammo1 > kMaxWeapons - 1) {
     return -1;
   }
   return ammo_[prop.ammo1];
 }
 
 void Bot::SelectWeaponByIndex (int index) {
-  const auto &tab = conf.GetWeapons ();
-  IssueCommand (tab[index].name.chars ());
+  const auto *weapon = conf.GetWeaponByIndex (index);
+
+  if (weapon) {
+    IssueCommand (weapon->name.chars ());
+  }
 }
 
 void Bot::SelectWeaponById (Weapon id) {

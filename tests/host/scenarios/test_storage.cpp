@@ -232,6 +232,36 @@ TEST_CASE ("unit/storage_io") {
   }
   CHECK (!bstor.Load (entries));
 
+  // negative and oversized header sizes are rejected before allocation
+  hdr.compressed = -1;
+  {
+    MakeParent (load_path);
+    ystl::File file (load_path, "wb");
+    HOST_REQUIRE (!file.eof ());
+    file.le_write (hdr);
+  }
+  CHECK (!bstor.Load (entries));
+
+  hdr.compressed = 0;
+  hdr.uncompressed = -1;
+  {
+    MakeParent (load_path);
+    ystl::File file (load_path, "wb");
+    HOST_REQUIRE (!file.eof ());
+    file.le_write (hdr);
+  }
+  CHECK (!bstor.Load (entries));
+
+  hdr.compressed = 0;
+  hdr.uncompressed = ystl::ULZ::MaxBlockSize + 1;
+  {
+    MakeParent (load_path);
+    ystl::File file (load_path, "wb");
+    HOST_REQUIRE (!file.eof ());
+    file.le_write (hdr);
+  }
+  CHECK (!bstor.Load (entries));
+
   // direct error reports fail closed...
   ystl::MemFile missing ("no_such_storage_file_xyz");
   CHECK (!bstor.Error (false, false, missing, "quiet probe %d", 1));
