@@ -17,7 +17,7 @@
 #pragma semicolon 1
 
 new const PLUGIN_NAME[] = "YaPB Bot Takeover";
-new const PLUGIN_VERSION[] = "1.0.2";
+new const PLUGIN_VERSION[] = "1.1.0";
 new const PLUGIN_AUTHOR[] = "Vaqtincha & YB Team";
 new const LOG_FILE[] = "yapb_takeover.log";
 
@@ -120,6 +120,7 @@ new g_hud_sync;
 
 new HookChain:g_spawn_hook;
 new HamHook:g_strip_hook;
+new g_controlled_forward;
 
 new bool:g_enabled;
 new bool:g_use_key;
@@ -154,6 +155,29 @@ new const g_bot_chat_keys[][] = {
   "TAKEOVER_BOT_CHAT5"
 };
 
+public plugin_natives () {
+  register_library ("yapb_takeover");
+  register_native ("yb_is_bot_controlled", "native_is_bot_controlled");
+  register_native ("yb_get_bot_controller", "native_get_bot_controller");
+}
+
+public native_is_bot_controlled (plugin_id, num_params) {
+  return bot_controller (get_param (1)) > 0;
+}
+
+public native_get_bot_controller (plugin_id, num_params) {
+  return bot_controller (get_param (1));
+}
+
+notify_bot_controlled (bot, controller) {
+  if (g_controlled_forward <= 0) {
+    return;
+  }
+
+  new ret;
+  ExecuteForward (g_controlled_forward, ret, bot, controller);
+}
+
 public plugin_init () {
   register_plugin (PLUGIN_NAME, PLUGIN_VERSION, PLUGIN_AUTHOR);
 
@@ -161,6 +185,8 @@ public plugin_init () {
     set_fail_state ("YaPB API 3.2 or newer is required");
     return;
   }
+
+  g_controlled_forward = CreateMultiForward ("yb_bot_controlled", ET_IGNORE, FP_CELL, FP_CELL);
 
   bind_pcvar_num (create_cvar ("yb_takeover_enabled", "1", FCVAR_NONE,
     "Enable bot takeover"), g_enabled);
@@ -221,6 +247,13 @@ public plugin_init () {
   if (rg_find_ent_by_class (NULLENT, "player_weaponstrip", true) > 0) {
     g_strip_hook = RegisterHam (Ham_Use, "player_weaponstrip", "on_weaponstrip", .Post = false);
     DisableHamForward (g_strip_hook);
+  }
+}
+
+public plugin_end () {
+  if (g_controlled_forward > 0) {
+    DestroyForward (g_controlled_forward);
+    g_controlled_forward = 0;
   }
 }
 
@@ -617,6 +650,7 @@ public on_spawn_spot (const id) {
   set_state(id, PF_SPAWN_ICON, true);
   set_task (0.1, "apply_spawn_state", id);
   kill_bot (bot, origin);
+  notify_bot_controlled (bot, id);
 
   SetHookChainReturn (ATYPE_INTEGER, id);
   return HC_SUPERCEDE;
